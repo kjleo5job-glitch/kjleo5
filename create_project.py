@@ -7,10 +7,11 @@ Features included:
   - Instant-cut Emergency MUTE & Echo/Reverb tail flush
   - 3-Band Mic EQ (Bass/Mid/Treble), Low-Cut, Soft Limiter, Echo & Schroeder Reverb
   - Anti-Feedback DSP: +5 Hz Hilbert SSB Frequency Shifter, Noise Gate, High-Cut (3-16 kHz)
-  - Built-in Music Player (MP3/WAV/M4A/OGG/FLAC) + 5-Band Music EQ (6 Presets + Manual)
-  - Vocal-range Demo Mode (C4 -> E4) & Real-time Hardware Telemetry
-  - Auto-restart on headset / AUX route disconnect
-  - Android 15 edge-to-edge inset safety & dark-gold studio UI (AppCompat)
+  - Stereo Music Player (MP3/WAV/M4A/OGG/FLAC) + 5-Band Stereo Music EQ (6 Presets + Manual)
+  - Real-time Center Vocal Remover (Mid-Side L-R) with Bass Retention & Mono-Safe output
+    (prevents instruments from canceling out on mono speakers like the Mii Pro)
+  - Live Stereo/Mono track detector & Vocal-range Demo Mode (C4 -> E4)
+  - Auto-restart on headset / AUX route disconnect & Android 15 edge-to-edge dark-gold UI
 """
 
 from pathlib import Path
@@ -177,8 +178,8 @@ android {
         applicationId = "com.miipro.micdsp"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -334,6 +335,7 @@ target_link_libraries(miipromicdsp
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -348,14 +350,17 @@ struct DspTelemetry {
     float outputRms = 0.0f;
     bool clipped = false;
     bool needsRestart = false;
+    float musicMidRms = 0.0f;
+    float musicSideRms = 0.0f;
 };
 
 /**
  * Real-time Native Android DSP Engine powered by Google Oboe (AAudio / OpenSL ES).
  * Processes microphone input (or Demo C4->E4 tone) with:
  *   Low-Cut -> Noise Gate -> 3-Band EQ -> High-Cut -> Echo/Reverb -> Mute -> +5Hz FreqShift
- * Mixes decoded backing-track PCM from a lock-free SPSC ring buffer through a separate
- * 5-Band Music EQ (60/230/910/3600/12000 Hz) and guards the output with a soft limiter.
+ * Mixes decoded stereo backing-track PCM from a lock-free SPSC ring buffer through:
+ *   Center Vocal Remover (Mid-Side L-R + Bass Retention + Mono-Safe) -> 5-Band Stereo Music EQ
+ * and protects the output with a zero-latency soft limiter.
  */
 class OboeDspEngine : public oboe::AudioStreamDataCallback,
                       public oboe::AudioStreamErrorCallback {
@@ -377,9 +382,10 @@ public:
         float musicGain, bool muteMusic, bool eqEnabled,
         float b60, float b230, float b910, float b3600, float b12000
     );
+    void setVocalCutParams(bool enabled, float strength, float bassKeepHz, bool monoSafe);
 
     int32_t getMusicFreeFrames() const;
-    int32_t pushMusicSamples(const float *samples, int32_t count);
+    int32_t pushMusicStereo(const float *left, const float *right, int32_t count);
     void clearMusicBuffer();
 
     DspTelemetry getTelemetry() const;
@@ -406,6 +412,13 @@ private:
             if (std::fabs(z1) < 1e-18f) z1 = 0.0f;
             if (std::fabs(z2) < 1e-18f) z2 = 0.0f;
             return y;
+        }
+        inline void copyCoeffsFrom(const Biquad &src) {
+            b0 = src.b0;
+            b1 = src.b1;
+            b2 = src.b2;
+            a1 = src.a1;
+            a2 = src.a2;
         }
         inline void reset() { z1 = 0.0f; z2 = 0.0f; }
     };
@@ -531,11 +544,15 @@ private:
     std::atomic<float> mGateThresholdDb{-40.0f};
     std::atomic<float> mHighCutHz{16000.0f};
 
-    // Music player & 5-Band Music EQ parameters
+    // Music player, Stereo 5-Band EQ & Center Vocal Remover parameters
     std::atomic<float> mMusicGain{0.80f};
     std::atomic<bool> mMuteMusic{false};
     std::atomic<bool> mMusicEqEnabled{true};
     std::atomic<float> mMusicBandDb[5];
+    std::atomic<bool> mVocalCutEnabled{false};
+    std::atomic<float> mVocalCutStrength{1.0f};
+    std::atomic<float> mVocalBassKeepHz{160.0f};
+    std::atomic<bool> mVocalMonoSafe{true};
 
     // Telemetry atomics (mClipFlag is mutable because getTelemetry() consumes it)
     std::atomic<bool> mIsAAudio{false};
@@ -546,12 +563,16 @@ private:
     std::atomic<float> mInputRms{0.0f};
     std::atomic<float> mOutputRms{0.0f};
     mutable std::atomic<bool> mClipFlag{false};
+    std::atomic<float> mMusicMidRms{0.0f};
+    std::atomic<float> mMusicSideRms{0.0f};
 
     // Smoothing & edge tracking (audio thread only)
     float mSmoothedGain = 1.0f;
     float mSmoothedMute = 1.0f;
     float mSmoothedMonitor = 1.0f;
     float mSmoothedMusicGain = 0.80f;
+    float mSmoothedVocalCut = 0.0f;
+    float mSmoothedMonoMix = 0.0f;
     bool mWasFxActive = false;
     bool mWasMuted = false;
     bool mWasFreqShiftActive = false;
@@ -564,20 +585,24 @@ private:
     CombFilter mCombs[4];
     AllPassFilter mAllPass[2];
 
-    // Biquad EQ filters & parameter cache (Mic + 5-Band Music EQ)
+    // Biquad EQ filters & parameter cache (Mic + Stereo 5-Band Music EQ + Vocal Bass Crossover)
     Biquad mHighPass, mLowShelf, mMidPeak, mHighShelf, mLowPass;
-    Biquad mMusicEq[5];
+    Biquad mVocalLowLp;
+    Biquad mMusicEqL[5];
+    Biquad mMusicEqR[5];
     float mCachedLowCut = -1.0f;
     float mCachedBass = -999.0f;
     float mCachedMid = -999.0f;
     float mCachedTreble = -999.0f;
     float mCachedHighCut = -1.0f;
+    float mCachedVocalBassHz = -1.0f;
     float mCachedMusicBandDb[5];
 
-    // Lock-free SPSC ring buffer for decoded backing-track PCM (65536 floats ~= 1.36s @ 48kHz)
+    // Lock-free SPSC stereo ring buffer for decoded backing-track PCM (65536 frames ~= 1.36s @ 48kHz)
     static constexpr uint32_t kMusicRingSize = 65536u;
     static constexpr uint32_t kMusicRingMask = kMusicRingSize - 1u;
-    std::vector<float> mMusicRing;
+    std::vector<float> mMusicRingL;
+    std::vector<float> mMusicRingR;
     std::atomic<uint32_t> mMusicWritePos{0};
     std::atomic<uint32_t> mMusicReadPos{0};
     std::atomic<bool> mMusicClearReq{false};
@@ -620,7 +645,9 @@ static constexpr double kHilbertCq[4] = {
     0.16175849836770, 0.73302893234149, 0.94534970032911, 0.99059915668453
 };
 
-OboeDspEngine::OboeDspEngine() : mMusicRing(kMusicRingSize, 0.0f) {
+OboeDspEngine::OboeDspEngine()
+    : mMusicRingL(kMusicRingSize, 0.0f),
+      mMusicRingR(kMusicRingSize, 0.0f) {
     for (int b = 0; b < 5; ++b) {
         mMusicBandDb[b].store(0.0f, std::memory_order_relaxed);
         mCachedMusicBandDb[b] = -999.0f;
@@ -733,10 +760,10 @@ bool OboeDspEngine::start(bool demoMode, bool hwAec, bool musicOnly) {
     }
     mLatencyMs.store(latMs, std::memory_order_release);
 
-    LOGI("Started API=%s Exclusive=%d SR=%d Burst=%d OutFmt=%d InCh=%d Lat=%.1fms",
+    LOGI("Started API=%s Exclusive=%d SR=%d Burst=%d OutCh=%d OutFmt=%d InCh=%d Lat=%.1fms",
          mIsAAudio.load() ? "AAudio" : "OpenSLES",
          mIsExclusive.load() ? 1 : 0,
-         sampleRate, burstFrames, static_cast<int>(mOutFormat), mInChannels, latMs);
+         sampleRate, burstFrames, mOutChannels, static_cast<int>(mOutFormat), mInChannels, latMs);
     return true;
 }
 
@@ -760,6 +787,8 @@ void OboeDspEngine::stopUnlocked() {
     }
     mInputRms.store(0.0f, std::memory_order_release);
     mOutputRms.store(0.0f, std::memory_order_release);
+    mMusicMidRms.store(0.0f, std::memory_order_release);
+    mMusicSideRms.store(0.0f, std::memory_order_release);
     mLatencyMs.store(0.0, std::memory_order_release);
 }
 
@@ -793,8 +822,10 @@ void OboeDspEngine::prepareDsp(int32_t sampleRate, int32_t maxCallbackFrames) {
     mMidPeak.reset();
     mHighShelf.reset();
     mLowPass.reset();
+    mVocalLowLp.reset();
     for (int b = 0; b < 5; ++b) {
-        mMusicEq[b].reset();
+        mMusicEqL[b].reset();
+        mMusicEqR[b].reset();
         mCachedMusicBandDb[b] = -999.0f;
     }
     mCachedLowCut = -1.0f;
@@ -802,6 +833,7 @@ void OboeDspEngine::prepareDsp(int32_t sampleRate, int32_t maxCallbackFrames) {
     mCachedMid = -999.0f;
     mCachedTreble = -999.0f;
     mCachedHighCut = -1.0f;
+    mCachedVocalBassHz = -1.0f;
     mSampleRate.store(sampleRate, std::memory_order_release);
     updateBiquadsIfNeeded();
 
@@ -821,6 +853,9 @@ void OboeDspEngine::prepareDsp(int32_t sampleRate, int32_t maxCallbackFrames) {
     mSmoothedMute = mMuted.load(std::memory_order_relaxed) ? 0.0f : 1.0f;
     mSmoothedMonitor = mMonitorOut.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
     mSmoothedMusicGain = mMusicGain.load(std::memory_order_relaxed);
+    const bool vcInit = mVocalCutEnabled.load(std::memory_order_relaxed);
+    mSmoothedVocalCut = vcInit ? mVocalCutStrength.load(std::memory_order_relaxed) : 0.0f;
+    mSmoothedMonoMix = (vcInit && mVocalMonoSafe.load(std::memory_order_relaxed)) ? 1.0f : 0.0f;
     mWasFxActive = mEchoEnabled.load(std::memory_order_relaxed);
     mWasMuted = mMuted.load(std::memory_order_relaxed);
     mWasFreqShiftActive = mFreqShiftEnabled.load(std::memory_order_relaxed);
@@ -893,6 +928,13 @@ void OboeDspEngine::setMusicParams(
     mMusicBandDb[4].store(std::clamp(b12000, -12.0f, 12.0f), std::memory_order_release);
 }
 
+void OboeDspEngine::setVocalCutParams(bool enabled, float strength, float bassKeepHz, bool monoSafe) {
+    mVocalCutEnabled.store(enabled, std::memory_order_release);
+    mVocalCutStrength.store(std::clamp(strength, 0.0f, 1.0f), std::memory_order_release);
+    mVocalBassKeepHz.store(std::clamp(bassKeepHz, 60.0f, 320.0f), std::memory_order_release);
+    mVocalMonoSafe.store(monoSafe, std::memory_order_release);
+}
+
 int32_t OboeDspEngine::getMusicFreeFrames() const {
     if (mMusicClearReq.load(std::memory_order_acquire)) {
         return 0;
@@ -904,8 +946,8 @@ int32_t OboeDspEngine::getMusicFreeFrames() const {
     return static_cast<int32_t>(kMusicRingSize - used);
 }
 
-int32_t OboeDspEngine::pushMusicSamples(const float *samples, int32_t count) {
-    if (!samples || count <= 0 || mMusicClearReq.load(std::memory_order_acquire)) {
+int32_t OboeDspEngine::pushMusicStereo(const float *left, const float *right, int32_t count) {
+    if (!left || !right || count <= 0 || mMusicClearReq.load(std::memory_order_acquire)) {
         return 0;
     }
     const uint32_t w = mMusicWritePos.load(std::memory_order_relaxed);
@@ -915,13 +957,17 @@ int32_t OboeDspEngine::pushMusicSamples(const float *samples, int32_t count) {
     const uint32_t freeSpace = kMusicRingSize - used;
     const uint32_t toWrite = std::min<uint32_t>(static_cast<uint32_t>(count), freeSpace);
     for (uint32_t i = 0; i < toWrite; ++i) {
-        mMusicRing[(w + i) & kMusicRingMask] = samples[i];
+        const uint32_t idx = (w + i) & kMusicRingMask;
+        mMusicRingL[idx] = left[i];
+        mMusicRingR[idx] = right[i];
     }
     mMusicWritePos.store(w + toWrite, std::memory_order_release);
     return static_cast<int32_t>(toWrite);
 }
 
 void OboeDspEngine::clearMusicBuffer() {
+    mMusicMidRms.store(0.0f, std::memory_order_relaxed);
+    mMusicSideRms.store(0.0f, std::memory_order_relaxed);
     if (!mRunning.load(std::memory_order_acquire)) {
         const uint32_t w = mMusicWritePos.load(std::memory_order_relaxed);
         mMusicReadPos.store(w, std::memory_order_release);
@@ -943,6 +989,8 @@ DspTelemetry OboeDspEngine::getTelemetry() const {
     t.outputRms = mOutputRms.load(std::memory_order_relaxed);
     t.clipped = mClipFlag.exchange(false, std::memory_order_acq_rel);
     t.needsRestart = mNeedsRestart.load(std::memory_order_acquire);
+    t.musicMidRms = mMusicMidRms.load(std::memory_order_relaxed);
+    t.musicSideRms = mMusicSideRms.load(std::memory_order_relaxed);
     return t;
 }
 
@@ -952,6 +1000,7 @@ void OboeDspEngine::updateBiquadsIfNeeded() {
     const float md = mMidDb.load(std::memory_order_relaxed);
     const float tr = mTrebleDb.load(std::memory_order_relaxed);
     const float hc = mHighCutHz.load(std::memory_order_relaxed);
+    const float vb = mVocalBassKeepHz.load(std::memory_order_relaxed);
 
     if (std::fabs(lc - mCachedLowCut) > 0.1f) {
         computeHighPass(mHighPass, lc, 0.7071f);
@@ -973,18 +1022,23 @@ void OboeDspEngine::updateBiquadsIfNeeded() {
         computeLowPass(mLowPass, hc, 0.7071f);
         mCachedHighCut = hc;
     }
+    if (std::fabs(vb - mCachedVocalBassHz) > 0.5f) {
+        computeLowPass(mVocalLowLp, vb, 0.7071f);
+        mCachedVocalBassHz = vb;
+    }
 
     static constexpr float kMusicFreqs[5] = { 60.0f, 230.0f, 910.0f, 3600.0f, 12000.0f };
     for (int b = 0; b < 5; ++b) {
         const float db = mMusicBandDb[b].load(std::memory_order_relaxed);
         if (std::fabs(db - mCachedMusicBandDb[b]) > 0.05f) {
             if (b == 0) {
-                computeLowShelf(mMusicEq[b], kMusicFreqs[b], db);
+                computeLowShelf(mMusicEqL[b], kMusicFreqs[b], db);
             } else if (b == 4) {
-                computeHighShelf(mMusicEq[b], kMusicFreqs[b], db);
+                computeHighShelf(mMusicEqL[b], kMusicFreqs[b], db);
             } else {
-                computePeaking(mMusicEq[b], kMusicFreqs[b], 1.0f, db);
+                computePeaking(mMusicEqL[b], kMusicFreqs[b], 1.0f, db);
             }
+            mMusicEqR[b].copyCoeffsFrom(mMusicEqL[b]);
             mCachedMusicBandDb[b] = db;
         }
     }
@@ -1057,7 +1111,7 @@ void OboeDspEngine::computeHighShelf(Biquad &f, float freq, float gainDb) {
 
 void OboeDspEngine::computeLowPass(Biquad &f, float freq, float q) {
     const float sr = static_cast<float>(std::max<int32_t>(8000, mSampleRate.load(std::memory_order_relaxed)));
-    const float fc = std::clamp(freq, 200.0f, sr * 0.45f);
+    const float fc = std::clamp(freq, 20.0f, sr * 0.45f);
     const float w = 2.0f * kPi * fc / sr;
     const float cosW = std::cos(w);
     const float sinW = std::sin(w);
@@ -1098,6 +1152,19 @@ float OboeDspEngine::nextDemoSample() {
     return static_cast<float>(wave) * env;
 }
 
+static inline float softLimitSample(float s, bool limiter) {
+    if (limiter) {
+        const float absY = std::fabs(s);
+        if (absY > 0.75f) {
+            const float sign = (s >= 0.0f) ? 1.0f : -1.0f;
+            const float excess = (absY - 0.75f) / 0.25f;
+            return sign * (0.75f + 0.23f * std::tanh(excess));
+        }
+        return s;
+    }
+    return std::clamp(s, -1.0f, 1.0f);
+}
+
 oboe::DataCallbackResult OboeDspEngine::onAudioReady(
     oboe::AudioStream *audioStream,
     void *audioData,
@@ -1127,6 +1194,10 @@ oboe::DataCallbackResult OboeDspEngine::onAudioReady(
     const bool monitorOut = mMonitorOut.load(std::memory_order_relaxed);
     const bool muteMusic = mMuteMusic.load(std::memory_order_relaxed);
     const bool musicEqOn = mMusicEqEnabled.load(std::memory_order_relaxed);
+    const bool vocalCutOn = mVocalCutEnabled.load(std::memory_order_relaxed);
+    const float targetVocalCut = vocalCutOn ? mVocalCutStrength.load(std::memory_order_relaxed) : 0.0f;
+    const float targetMonoMix = (vocalCutOn && mVocalMonoSafe.load(std::memory_order_relaxed)) ? 1.0f : 0.0f;
+
     const bool echoOn = mEchoEnabled.load(std::memory_order_relaxed);
     const float echoMix = mEchoMix.load(std::memory_order_relaxed);
     const float safeFb = std::min(0.70f, std::max(0.0f, mFeedback.load(std::memory_order_relaxed)));
@@ -1187,7 +1258,11 @@ oboe::DataCallbackResult OboeDspEngine::onAudioReady(
 
     if (mMusicClearReq.exchange(false, std::memory_order_acquire)) {
         mMusicReadPos.store(mMusicWritePos.load(std::memory_order_acquire), std::memory_order_release);
-        for (int b = 0; b < 5; ++b) mMusicEq[b].reset();
+        mVocalLowLp.reset();
+        for (int b = 0; b < 5; ++b) {
+            mMusicEqL[b].reset();
+            mMusicEqR[b].reset();
+        }
     }
     uint32_t musicRead = mMusicReadPos.load(std::memory_order_relaxed);
     const uint32_t musicWrite = mMusicWritePos.load(std::memory_order_acquire);
@@ -1207,10 +1282,13 @@ oboe::DataCallbackResult OboeDspEngine::onAudioReady(
 
     float inSqSum = 0.0f;
     float outSqSum = 0.0f;
+    float musicMidSqSum = 0.0f;
+    float musicSideSqSum = 0.0f;
+    int32_t musicFramesRead = 0;
     bool clipped = false;
 
     for (int32_t i = 0; i < numFrames; ++i) {
-        // 1. Acquire mono input sample
+        // 1. Acquire mono mic input sample
         float raw = 0.0f;
         if (demoMode) {
             raw = nextDemoSample();
@@ -1229,6 +1307,8 @@ oboe::DataCallbackResult OboeDspEngine::onAudioReady(
         mSmoothedMute += 0.05f * (targetMute - mSmoothedMute);
         mSmoothedMonitor += 0.02f * (targetMon - mSmoothedMonitor);
         mSmoothedMusicGain += 0.01f * (targetMusicGain - mSmoothedMusicGain);
+        mSmoothedVocalCut += 0.005f * (targetVocalCut - mSmoothedVocalCut);
+        mSmoothedMonoMix += 0.005f * (targetMonoMix - mSmoothedMonoMix);
 
         // 2. Low-Cut -> Noise Gate -> 3-Band EQ -> High-Cut
         float x = raw * mSmoothedGain;
@@ -1309,46 +1389,88 @@ oboe::DataCallbackResult OboeDspEngine::onAudioReady(
             y = static_cast<float>(shifted);
         }
 
-        // 6. Backing-Track Music -> 5-Band Music EQ -> Clean Mix (bypasses mic Echo/Shift)
-        float musicRaw = 0.0f;
+        // 6. Stereo Backing Track -> Center Vocal Remover (Mid-Side L-R) -> 5-Band Stereo Music EQ
+        float inL = 0.0f;
+        float inR = 0.0f;
         if (musicRead != musicWrite) {
-            musicRaw = mMusicRing[musicRead & kMusicRingMask];
+            const uint32_t idx = musicRead & kMusicRingMask;
+            inL = mMusicRingL[idx];
+            inR = mMusicRingR[idx];
             ++musicRead;
+
+            const float rawMid = 0.5f * (inL + inR);
+            const float rawSide = 0.5f * (inL - inR);
+            musicMidSqSum += rawMid * rawMid;
+            musicSideSqSum += rawSide * rawSide;
+            ++musicFramesRead;
         }
-        float musicOut = musicRaw * mSmoothedMusicGain;
+
+        float musL = inL;
+        float musR = inR;
+        const float cut = mSmoothedVocalCut;
+        if (cut > 0.0005f) {
+            const float mid = 0.5f * (inL + inR);
+            const float side = 0.5f * (inL - inR);
+            // 2nd-order Butterworth LP keeps bass/kick centered while stripping vocal band (-21 to -33 dB)
+            const float midBass = mVocalLowLp.process(mid);
+            const float midHigh = mid - midBass;
+            const float outMid = midBass + midHigh * (1.0f - cut);
+            // Gentle makeup boost prevents backing track from sounding quiet after center removal
+            const float outSide = side * (1.0f + 0.65f * cut);
+
+            const float wideL = outMid + outSide;
+            const float wideR = outMid - outSide;
+            // Mono-Safe mode outputs same polarity to L & R so mono speakers (Mii Pro) do not cancel out side instruments
+            const float monoMix = mSmoothedMonoMix;
+            musL = wideL;
+            musR = wideR * (1.0f - monoMix) + wideL * monoMix;
+        } else {
+            // Keep LP state warm at zero when vocal cut is bypassed
+            mVocalLowLp.reset();
+        }
+
+        musL *= mSmoothedMusicGain;
+        musR *= mSmoothedMusicGain;
         if (musicEqOn) {
             for (int b = 0; b < 5; ++b) {
-                musicOut = mMusicEq[b].process(musicOut);
+                musL = mMusicEqL[b].process(musL);
+                musR = mMusicEqR[b].process(musR);
             }
         }
 
-        float mixed = (y * mSmoothedMonitor) + musicOut;
+        const float micOut = y * mSmoothedMonitor;
+        float mixedL = softLimitSample(micOut + musL, limiter);
+        float mixedR = softLimitSample(micOut + musR, limiter);
 
-        // 7. Zero-latency soft limiter (protects speakers from clipping distortion)
-        if (limiter) {
-            const float absY = std::fabs(mixed);
-            if (absY > 0.75f) {
-                const float sign = (mixed >= 0.0f) ? 1.0f : -1.0f;
-                const float excess = (absY - 0.75f) / 0.25f;
-                mixed = sign * (0.75f + 0.23f * std::tanh(excess));
-            }
-        } else {
-            mixed = std::clamp(mixed, -1.0f, 1.0f);
-        }
-
-        if (std::fabs(mixed) >= 0.96f) {
+        if (std::fabs(mixedL) >= 0.96f || std::fabs(mixedR) >= 0.96f) {
             clipped = true;
         }
-
-        if (!std::isfinite(mixed)) mixed = 0.0f;
-        outSqSum += mixed * mixed;
+        if (!std::isfinite(mixedL)) mixedL = 0.0f;
+        if (!std::isfinite(mixedR)) mixedR = 0.0f;
+        outSqSum += 0.5f * (mixedL * mixedL + mixedR * mixedR);
 
         const size_t baseOut = static_cast<size_t>(i * outCh);
         if (outFloat) {
-            for (int32_t c = 0; c < outCh; ++c) outFloat[baseOut + static_cast<size_t>(c)] = mixed;
+            if (outCh == 1) {
+                outFloat[baseOut] = 0.5f * (mixedL + mixedR);
+            } else {
+                outFloat[baseOut] = mixedL;
+                outFloat[baseOut + 1] = mixedR;
+                for (int32_t c = 2; c < outCh; ++c) {
+                    outFloat[baseOut + static_cast<size_t>(c)] = 0.0f;
+                }
+            }
         } else if (outI16) {
-            const int16_t s16 = static_cast<int16_t>(std::clamp(mixed, -1.0f, 1.0f) * 32767.0f);
-            for (int32_t c = 0; c < outCh; ++c) outI16[baseOut + static_cast<size_t>(c)] = s16;
+            if (outCh == 1) {
+                const float monoM = 0.5f * (mixedL + mixedR);
+                outI16[baseOut] = static_cast<int16_t>(std::clamp(monoM, -1.0f, 1.0f) * 32767.0f);
+            } else {
+                outI16[baseOut] = static_cast<int16_t>(std::clamp(mixedL, -1.0f, 1.0f) * 32767.0f);
+                outI16[baseOut + 1] = static_cast<int16_t>(std::clamp(mixedR, -1.0f, 1.0f) * 32767.0f);
+                for (int32_t c = 2; c < outCh; ++c) {
+                    outI16[baseOut + static_cast<size_t>(c)] = static_cast<int16_t>(0);
+                }
+            }
         }
     }
 
@@ -1357,6 +1479,14 @@ oboe::DataCallbackResult OboeDspEngine::onAudioReady(
     const float denom = static_cast<float>(std::max<int32_t>(1, numFrames));
     mInputRms.store(std::sqrt(inSqSum / denom), std::memory_order_relaxed);
     mOutputRms.store(std::sqrt(outSqSum / denom), std::memory_order_relaxed);
+    if (musicFramesRead > 0) {
+        const float mDenom = static_cast<float>(musicFramesRead);
+        mMusicMidRms.store(std::sqrt(musicMidSqSum / mDenom), std::memory_order_relaxed);
+        mMusicSideRms.store(std::sqrt(musicSideSqSum / mDenom), std::memory_order_relaxed);
+    } else {
+        mMusicMidRms.store(0.0f, std::memory_order_relaxed);
+        mMusicSideRms.store(0.0f, std::memory_order_relaxed);
+    }
     if (clipped) {
         mClipFlag.store(true, std::memory_order_relaxed);
     }
@@ -1453,22 +1583,42 @@ Java_com_miipro_micdsp_NativeAudioEngine_nativeSetMusicParams(
     );
 }
 
+JNIEXPORT void JNICALL
+Java_com_miipro_micdsp_NativeAudioEngine_nativeSetVocalCutParams(
+        JNIEnv *, jobject,
+        jboolean enabled, jfloat strength, jfloat bassKeepHz, jboolean monoSafe) {
+    gEngine.setVocalCutParams(
+        enabled == JNI_TRUE,
+        strength,
+        bassKeepHz,
+        monoSafe == JNI_TRUE
+    );
+}
+
 JNIEXPORT jint JNICALL
 Java_com_miipro_micdsp_NativeAudioEngine_nativeGetMusicFreeFrames(JNIEnv *, jobject) {
     return gEngine.getMusicFreeFrames();
 }
 
 JNIEXPORT jint JNICALL
-Java_com_miipro_micdsp_NativeAudioEngine_nativePushMusicSamples(
-        JNIEnv *env, jobject, jfloatArray samples, jint count) {
-    if (samples == nullptr || count <= 0) return 0;
-    const jsize arrLen = env->GetArrayLength(samples);
-    const int32_t safeCount = std::min<int32_t>(count, static_cast<int32_t>(arrLen));
+Java_com_miipro_micdsp_NativeAudioEngine_nativePushMusicStereo(
+        JNIEnv *env, jobject, jfloatArray leftArr, jfloatArray rightArr, jint offset, jint count) {
+    if (leftArr == nullptr || rightArr == nullptr || offset < 0 || count <= 0) return 0;
+    const jsize leftLen = env->GetArrayLength(leftArr);
+    const jsize rightLen = env->GetArrayLength(rightArr);
+    const jsize minLen = std::min(leftLen, rightLen);
+    if (offset >= minLen) return 0;
+    const int32_t safeCount = std::min<int32_t>(count, static_cast<int32_t>(minLen - offset));
     if (safeCount <= 0) return 0;
-    jfloat *ptr = env->GetFloatArrayElements(samples, nullptr);
-    if (ptr == nullptr) return 0;
-    const int32_t written = gEngine.pushMusicSamples(ptr, safeCount);
-    env->ReleaseFloatArrayElements(samples, ptr, JNI_ABORT);
+
+    jfloat *lPtr = env->GetFloatArrayElements(leftArr, nullptr);
+    jfloat *rPtr = env->GetFloatArrayElements(rightArr, nullptr);
+    int32_t written = 0;
+    if (lPtr != nullptr && rPtr != nullptr) {
+        written = gEngine.pushMusicStereo(lPtr + offset, rPtr + offset, safeCount);
+    }
+    if (lPtr != nullptr) env->ReleaseFloatArrayElements(leftArr, lPtr, JNI_ABORT);
+    if (rPtr != nullptr) env->ReleaseFloatArrayElements(rightArr, rPtr, JNI_ABORT);
     return written;
 }
 
@@ -1480,7 +1630,7 @@ Java_com_miipro_micdsp_NativeAudioEngine_nativeClearMusicBuffer(JNIEnv *, jobjec
 JNIEXPORT jdoubleArray JNICALL
 Java_com_miipro_micdsp_NativeAudioEngine_nativeGetTelemetry(JNIEnv *env, jobject) {
     const DspTelemetry t = gEngine.getTelemetry();
-    jdouble values[10] = {
+    jdouble values[12] = {
         t.running ? 1.0 : 0.0,
         t.isAAudio ? 1.0 : 0.0,
         t.isExclusive ? 1.0 : 0.0,
@@ -1490,11 +1640,13 @@ Java_com_miipro_micdsp_NativeAudioEngine_nativeGetTelemetry(JNIEnv *env, jobject
         static_cast<jdouble>(t.inputRms),
         static_cast<jdouble>(t.outputRms),
         t.clipped ? 1.0 : 0.0,
-        t.needsRestart ? 1.0 : 0.0
+        t.needsRestart ? 1.0 : 0.0,
+        static_cast<jdouble>(t.musicMidRms),
+        static_cast<jdouble>(t.musicSideRms)
     };
-    jdoubleArray arr = env->NewDoubleArray(10);
+    jdoubleArray arr = env->NewDoubleArray(12);
     if (arr != nullptr) {
-        env->SetDoubleArrayRegion(arr, 0, 10, values);
+        env->SetDoubleArrayRegion(arr, 0, 12, values);
     }
     return arr;
 }
@@ -1555,8 +1707,20 @@ class NativeAudioEngine {
         b12000: Float
     )
 
+    external fun nativeSetVocalCutParams(
+        enabled: Boolean,
+        strength: Float,
+        bassKeepHz: Float,
+        monoSafe: Boolean
+    )
+
     external fun nativeGetMusicFreeFrames(): Int
-    external fun nativePushMusicSamples(samples: FloatArray, count: Int): Int
+    external fun nativePushMusicStereo(
+        leftArr: FloatArray,
+        rightArr: FloatArray,
+        offset: Int,
+        count: Int
+    ): Int
     external fun nativeClearMusicBuffer()
     external fun nativeGetTelemetry(): DoubleArray
 }
@@ -1711,6 +1875,7 @@ import androidx.core.view.WindowInsetsCompat
 import java.nio.ByteOrder
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.log10
 import kotlin.math.max
@@ -1719,7 +1884,8 @@ import kotlin.math.min
 /**
  * Mii Pro Mic DSP — Native Low-Latency Console (Kotlin + C++ Oboe/AAudio).
  * Includes Anti-Feedback DSP (+5 Hz Freq Shift, Noise Gate, High-Cut),
- * Mic Echo/Reverb/EQ, and a built-in Backing Track Player with 5-Band Music EQ.
+ * Mic Echo/Reverb/EQ, Stereo Backing Track Player with 5-Band Music EQ,
+ * and true Mid-Side Center Vocal Removal (L-R) with Bass Retention & Mono-Safe output.
  */
 class MainActivity : AppCompatActivity() {
 
@@ -1766,17 +1932,22 @@ class MainActivity : AppCompatActivity() {
     private var gateThresholdDb = -40
     private var highCutHz = 16000
 
-    // Music Player & 5-Band Music EQ State
+    // Music Player, Stereo 5-Band EQ & Center Vocal Remover State
     private var musicVolume = 80
     private var muteMusic = false
     private var musicEqEnabled = true
     private var musicPreset = "flat"
     private val musicBandDb = intArrayOf(0, 0, 0, 0, 0)
+    private var vocalCutEnabled = false
+    private var vocalCutStrength = 100
+    private var vocalBassKeepHz = 160
+    private var vocalMonoSafe = true
     private var currentSampleRate = 48000
 
-    // Background PCM Music Decoder State
+    // Background Stereo PCM Music Decoder State
     private var selectedMusicUri: Uri? = null
     private var selectedMusicName = "ยังไม่ได้เลือกไฟล์เพลง"
+    private val sourceChannelCount = AtomicInteger(0)
     private val isMusicPlaying = AtomicBoolean(false)
     private val musicStopReq = AtomicBoolean(false)
     private val musicSeekReqUs = AtomicLong(-1L)
@@ -1784,6 +1955,8 @@ class MainActivity : AppCompatActivity() {
     private val musicDurationUs = AtomicLong(0L)
     private var musicDecoderThread: Thread? = null
     private var isUserSeekingMusic = false
+    private var smoothedMidRms = 0f
+    private var smoothedSideRms = 0f
 
     private var isSyncingUi = false
     private var pendingStartAfterPerm = false
@@ -1837,10 +2010,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var musicPlayBtn: Button
     private lateinit var musicTrackTitle: TextView
     private lateinit var musicTimeText: TextView
+    private lateinit var musicStereoBadge: TextView
     private lateinit var musicSeekBar: SeekBar
     private lateinit var musicVolSeek: SeekBar
     private lateinit var musicVolVal: TextView
     private lateinit var muteMusicSwitch: SwitchCompat
+    private lateinit var vocalCutSwitch: SwitchCompat
+    private lateinit var vocalStrengthSeek: SeekBar
+    private lateinit var vocalStrengthVal: TextView
+    private lateinit var vocalBassSeek: SeekBar
+    private lateinit var vocalBassVal: TextView
+    private lateinit var vocalMonoSafeSwitch: SwitchCompat
     private lateinit var musicEqSwitch: SwitchCompat
     private lateinit var musicPresetModeBadge: TextView
     private val musicPresetBtns = mutableMapOf<String, Button>()
@@ -2238,7 +2418,7 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(eqCard, lpCard())
 
-        // 8. Backing Track Player & 5-Band Music EQ (Presets + Manual)
+        // 8. Stereo Backing Track Player, True Vocal Remover & 5-Band Music EQ
         val musicCard = makeCard(colCard, Color.parseColor("#2A6B4A"))
         val musicHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2248,9 +2428,9 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        musicTitleCol.addView(sectionTitle("ตัวเล่นเพลง & EQ ปรับเสียงเพลง", colGreen))
+        musicTitleCol.addView(sectionTitle("ตัวเล่นเพลง, ตัดเสียงร้อง & EQ เพลง", colGreen))
         musicTitleCol.addView(TextView(this).apply {
-            text = "ปรับ EQ เพลงแยกจากไมค์ (ทั้งพรีเซ็ตและแมนนวล 5 แบนด์)"
+            text = "เล่นแบบ Stereo แท้ พร้อมตัดเสียงร้อง L-R และ EQ 5 แบนด์"
             textSize = 11f
             setTextColor(colMuted)
         })
@@ -2347,6 +2527,15 @@ class MainActivity : AppCompatActivity() {
             })
         }
         transportBox.addView(musicSeekBar)
+
+        musicStereoBadge = TextView(this).apply {
+            text = "สถานะไฟล์เพลง: รอเลือกไฟล์ Stereo"
+            textSize = 10.5f
+            setTextColor(colMuted)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = roundBg(Color.parseColor("#181B22"), colBorder, 6)
+        }
+        transportBox.addView(musicStereoBadge, lpMatch(topMarginDp = 4))
         musicCard.addView(transportBox, lpMatch(bottomMarginDp = 8))
 
         val mv = addSliderRow(musicCard, "ความดังเพลง (Music Volume)", 150, colGreen) { p ->
@@ -2360,6 +2549,56 @@ class MainActivity : AppCompatActivity() {
             muteMusic = checked
             pushMusicParams(); savePrefs(); syncUi()
         }
+
+        // Dedicated Real Center Vocal Remover Box (Mid-Side L-R + Bass Keep + Mono-Safe)
+        val vcBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = roundBg(Color.parseColor("#1D1726"), Color.parseColor("#734A91"), 10)
+        }
+        vcBox.addView(TextView(this).apply {
+            text = "โหมดตัดเสียงร้องคาราโอเกะ (L-R Center Cut)"
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(colPurpleLight)
+        }, lpMatch(bottomMarginDp = 2))
+        vcBox.addView(TextView(this).apply {
+            text = "หักล้างเสียงร้องที่อยู่ตรงกลางเพลง Stereo และเก็บเบสด้านล่างไว้ (ถ้าเพลงเป็น Mono หรือร้องมี Reverb กว้างอาจยังเหลือเสียงร้องจางๆ ครับ)"
+            textSize = 10.5f
+            setTextColor(colMuted)
+        }, lpMatch(bottomMarginDp = 6))
+
+        vocalCutSwitch = addSwitchRow(vcBox, "เปิดตัดเสียงร้อง (Vocal Cut ON/OFF)", colPurple) { checked ->
+            vocalCutEnabled = checked
+            if (checked && vocalCutStrength == 0) vocalCutStrength = 100
+            pushVocalCutParams(); savePrefs(); syncUi()
+            toast(if (checked) "เปิดตัดเสียงร้อง L-R แล้ว" else "ปิดตัดเสียงร้องแล้ว (คืนเสียงร้องปกติ)")
+        }
+
+        val vs = addSliderRow(vcBox, "ความแรงตัดเสียงร้อง (Vocal Cut Strength)", 100, colPurple) { p ->
+            vocalCutStrength = p
+            if (p > 0 && !vocalCutEnabled) vocalCutEnabled = true
+            pushVocalCutParams(); savePrefs(); syncUi()
+        }
+        vocalStrengthVal = vs.first
+        vocalStrengthSeek = vs.second
+
+        val vb = addSliderRow(vcBox, "เก็บเสียงเบสต่ำกว่า (Bass Keep Hz)", 26, colGold) { p ->
+            vocalBassKeepHz = 60 + p * 10
+            pushVocalCutParams(); savePrefs(); syncUi()
+        }
+        vocalBassVal = vb.first
+        vocalBassSeek = vb.second
+
+        vocalMonoSafeSwitch = addSwitchRow(vcBox, "โหมดลำโพงเดี่ยว (Mono-Safe — แนะนำสำหรับ Mii Pro)", colAmber) { checked ->
+            vocalMonoSafe = checked
+            pushVocalCutParams(); savePrefs(); syncUi()
+            toast(
+                if (checked) "เปิด Mono-Safe แล้ว (กันดนตรีหายบนลำโพงเดี่ยว)"
+                else "โหมด Stereo Wide (เหมาะกับหูฟัง/ลำโพงคู่)"
+            )
+        }
+        musicCard.addView(vcBox, lpMatch(topMarginDp = 4, bottomMarginDp = 8))
 
         val mEqHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2380,7 +2619,7 @@ class MainActivity : AppCompatActivity() {
             background = roundBg(colInner, colBorder, 6)
         }
         mEqHeader.addView(musicPresetModeBadge)
-        musicCard.addView(mEqHeader, lpMatch(topMarginDp = 4, bottomMarginDp = 6))
+        musicCard.addView(mEqHeader, lpMatch(topMarginDp = 2, bottomMarginDp = 6))
 
         musicEqSwitch = addSwitchRow(musicCard, "เปิดใช้งาน EQ เพลง (Music EQ ON/OFF)", colGreen) { checked ->
             musicEqEnabled = checked
@@ -2388,9 +2627,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         val mPresets = listOf(
-            Triple("flat", "ปกติ (Flat)", intArrayOf(0, 0, 0, 0, 0)),
+            Triple("flat", "ปกติ (คืนเสียงร้อง)", intArrayOf(0, 0, 0, 0, 0)),
             Triple("bass", "เบสแน่น (Bass)", intArrayOf(6, 3, 0, 1, 2)),
-            Triple("karaoke", "คาราโอเกะ (ลดเสียงร้อง)", intArrayOf(2, 1, -5, -4, 3)),
+            Triple("karaoke", "คาราโอเกะ (ตัดร้อง L-R)", intArrayOf(2, 1, -2, -2, 2)),
             Triple("clear", "โปร่งใส (Clear)", intArrayOf(-2, 0, 1, 3, 4)),
             Triple("pop", "ป๊อป / แสดงสด", intArrayOf(3, 1, -1, 2, 4)),
             Triple("antiboom", "กันลำโพงบวม", intArrayOf(-5, -2, 1, 2, 1))
@@ -2429,14 +2668,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         musicCard.addView(Button(this).apply {
-            text = "รีเซ็ต EQ เพลงเป็น 0 dB (Flat)"
+            text = "รีเซ็ต EQ เพลง & ปิดตัดเสียงร้อง"
             isAllCaps = false
             textSize = 11.5f
             setTextColor(colMuted)
             background = roundBg(Color.parseColor("#222630"), colBorder, 8)
             setPadding(dp(12), dp(8), dp(12), dp(8))
             setOnClickListener {
-                applyMusicPreset("flat", "ปกติ (Flat)", intArrayOf(0, 0, 0, 0, 0))
+                applyMusicPreset("flat", "ปกติ (คืนเสียงร้อง)", intArrayOf(0, 0, 0, 0, 0))
             }
         }, lpMatch(topMarginDp = 4))
         root.addView(musicCard, lpCard())
@@ -2455,6 +2694,7 @@ class MainActivity : AppCompatActivity() {
                 lowCutHz = 100; bassDb = -2; midDb = 3; trebleDb = 2; limiterEnabled = true
                 freqShiftEnabled = false; gateEnabled = false; gateThresholdDb = -40; highCutHz = 16000
                 musicVolume = 80; muteMusic = false; musicEqEnabled = true; musicPreset = "flat"
+                vocalCutEnabled = false; vocalCutStrength = 100; vocalBassKeepHz = 160; vocalMonoSafe = true
                 for (b in 0 until 5) musicBandDb[b] = 0
                 pushAllParams(); savePrefs(); syncUi()
                 toast("รีเซ็ตค่าทั้งหมดเรียบร้อยแล้ว")
@@ -2637,7 +2877,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // -------------------------------------------------------------------------
-    // Audio Engine & Music Playback Controls
+    // Audio Engine & Stereo Music Playback Controls
     // -------------------------------------------------------------------------
     private fun requestMicAndStart() {
         val hasPerm = ContextCompat.checkSelfPermission(
@@ -2698,6 +2938,8 @@ class MainActivity : AppCompatActivity() {
         isRunning = false
         isDemo = false
         isMusicOnlyEngine = false
+        smoothedMidRms = 0f
+        smoothedSideRms = 0f
         levelMeterView.updateLevels(0f, 0f)
         inputDbText.text = "IN: -∞ dB"
         outputDbText.text = "OUT: -∞ dB"
@@ -2714,6 +2956,9 @@ class MainActivity : AppCompatActivity() {
         }
         selectedMusicUri = uri
         selectedMusicName = queryDisplayName(uri)
+        sourceChannelCount.set(0)
+        smoothedMidRms = 0f
+        smoothedSideRms = 0f
         musicPosUs.set(0L)
         musicDurationUs.set(0L)
         startMusicDecoder(uri, autoPlay = true)
@@ -2821,7 +3066,7 @@ class MainActivity : AppCompatActivity() {
                 musicDurationUs.set(durUs)
 
                 var srcRate = if (trackFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                    trackFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    max(8000, trackFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE))
                 } else {
                     44100
                 }
@@ -2830,6 +3075,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     2
                 }
+                sourceChannelCount.set(srcChannels)
                 var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
 
                 codec = MediaCodec.createDecoderByType(mime)
@@ -2838,10 +3084,13 @@ class MainActivity : AppCompatActivity() {
 
                 val info = MediaCodec.BufferInfo()
                 var sawInputEos = false
-                var monoScratch = FloatArray(8192)
-                var resampleScratch = FloatArray(16384)
+                var leftScratch = FloatArray(8192)
+                var rightScratch = FloatArray(8192)
+                var outLScratch = FloatArray(16384)
+                var outRScratch = FloatArray(16384)
                 var resamplePhase = 0.0
-                var prevSample = 0.0f
+                var prevSampleL = 0.0f
+                var prevSampleR = 0.0f
 
                 while (!musicStopReq.get()) {
                     val seekTarget = musicSeekReqUs.getAndSet(-1L)
@@ -2851,7 +3100,8 @@ class MainActivity : AppCompatActivity() {
                         codec.flush()
                         sawInputEos = false
                         resamplePhase = 0.0
-                        prevSample = 0.0f
+                        prevSampleL = 0.0f
+                        prevSampleR = 0.0f
                     }
 
                     if (!isMusicPlaying.get()) {
@@ -2890,6 +3140,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                             srcChannels = max(1, outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
+                            sourceChannelCount.set(srcChannels)
                         }
                         if (outFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
                             pcmEncoding = outFmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
@@ -2907,48 +3158,60 @@ class MainActivity : AppCompatActivity() {
                                 val bytesPerSample = if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2
                                 val frameCount = min(info.size, outBuf.remaining()) / (bytesPerSample * ch)
                                 if (frameCount > 0) {
-                                    if (monoScratch.size < frameCount) {
-                                        monoScratch = FloatArray(frameCount * 2)
+                                    if (leftScratch.size < frameCount) {
+                                        leftScratch = FloatArray(frameCount * 2)
+                                        rightScratch = FloatArray(frameCount * 2)
                                     }
+                                    // Preserve true stereo L/R channels so center-channel vocal cut works
                                     if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
                                         val fb = outBuf.asFloatBuffer()
                                         for (f in 0 until frameCount) {
-                                            var sum = 0f
-                                            for (c in 0 until ch) sum += fb.get()
-                                            monoScratch[f] = sum / ch
+                                            val l = fb.get()
+                                            val r = if (ch >= 2) fb.get() else l
+                                            for (c in 2 until ch) fb.get()
+                                            leftScratch[f] = l
+                                            rightScratch[f] = r
                                         }
                                     } else {
                                         val sb = outBuf.asShortBuffer()
                                         for (f in 0 until frameCount) {
-                                            var sum = 0f
-                                            for (c in 0 until ch) sum += sb.get() / 32768.0f
-                                            monoScratch[f] = sum / ch
+                                            val l = sb.get() / 32768.0f
+                                            val r = if (ch >= 2) sb.get() / 32768.0f else l
+                                            for (c in 2 until ch) sb.get()
+                                            leftScratch[f] = l
+                                            rightScratch[f] = r
                                         }
                                     }
 
                                     val dstRate = max(8000, currentSampleRate)
                                     if (srcRate == dstRate) {
-                                        pushAllToRing(monoScratch, frameCount)
+                                        pushAllStereoToRing(leftScratch, rightScratch, frameCount)
                                     } else {
                                         val step = srcRate.toDouble() / dstRate.toDouble()
                                         val estOut = ((frameCount / step) + 8).toInt()
-                                        if (resampleScratch.size < estOut) {
-                                            resampleScratch = FloatArray(estOut * 2)
+                                        if (outLScratch.size < estOut) {
+                                            outLScratch = FloatArray(estOut * 2)
+                                            outRScratch = FloatArray(estOut * 2)
                                         }
                                         var outCount = 0
-                                        while (resamplePhase < frameCount.toDouble() && outCount < resampleScratch.size) {
+                                        while (resamplePhase < frameCount.toDouble() && outCount < outLScratch.size) {
                                             val idx0 = resamplePhase.toInt().coerceIn(0, frameCount - 1)
                                             val frac = (resamplePhase - idx0).toFloat()
-                                            val s0 = if (idx0 == 0) prevSample else monoScratch[idx0 - 1]
-                                            val s1 = monoScratch[idx0]
-                                            resampleScratch[outCount++] = s0 + (s1 - s0) * frac
+                                            val s0L = if (idx0 == 0) prevSampleL else leftScratch[idx0 - 1]
+                                            val s1L = leftScratch[idx0]
+                                            val s0R = if (idx0 == 0) prevSampleR else rightScratch[idx0 - 1]
+                                            val s1R = rightScratch[idx0]
+                                            outLScratch[outCount] = s0L + (s1L - s0L) * frac
+                                            outRScratch[outCount] = s0R + (s1R - s0R) * frac
+                                            ++outCount
                                             resamplePhase += step
                                         }
                                         resamplePhase -= frameCount.toDouble()
                                         if (resamplePhase < 0.0) resamplePhase = 0.0
-                                        prevSample = monoScratch[frameCount - 1]
+                                        prevSampleL = leftScratch[frameCount - 1]
+                                        prevSampleR = rightScratch[frameCount - 1]
                                         if (outCount > 0) {
-                                            pushAllToRing(resampleScratch, outCount)
+                                            pushAllStereoToRing(outLScratch, outRScratch, outCount)
                                         }
                                     }
                                 }
@@ -2963,7 +3226,8 @@ class MainActivity : AppCompatActivity() {
                             codec.flush()
                             sawInputEos = false
                             resamplePhase = 0.0
-                            prevSample = 0.0f
+                            prevSampleL = 0.0f
+                            prevSampleR = 0.0f
                             uiHandler.post {
                                 if (isRunning && isMusicOnlyEngine) {
                                     stopAudioEngine()
@@ -2989,12 +3253,11 @@ class MainActivity : AppCompatActivity() {
         musicDecoderThread = thread
     }
 
-    private fun pushAllToRing(samples: FloatArray, count: Int) {
+    private fun pushAllStereoToRing(left: FloatArray, right: FloatArray, count: Int) {
         var offset = 0
         while (offset < count && !musicStopReq.get() && isMusicPlaying.get()) {
             val remaining = count - offset
-            val slice = if (offset == 0) samples else samples.copyOfRange(offset, count)
-            val pushed = engine.nativePushMusicSamples(slice, remaining)
+            val pushed = engine.nativePushMusicStereo(left, right, offset, remaining)
             if (pushed > 0) {
                 offset += pushed
             } else {
@@ -3036,10 +3299,21 @@ class MainActivity : AppCompatActivity() {
         for (b in 0 until min(5, bands.size)) {
             musicBandDb[b] = bands[b].coerceIn(-12, 12)
         }
+        if (key == "karaoke") {
+            vocalCutEnabled = true
+            vocalCutStrength = 100
+            vocalBassKeepHz = 160
+        } else if (key == "flat") {
+            vocalCutEnabled = false
+        }
         pushMusicParams()
+        pushVocalCutParams()
         savePrefs()
         syncUi()
-        toast("ใช้ EQ เพลง: $label")
+        toast(
+            if (key == "karaoke") "เปิดตัดเสียงร้อง L-R + คาราโอเกะแล้ว"
+            else "ใช้ EQ เพลง: $label"
+        )
     }
 
     private fun pushEchoParams() {
@@ -3071,6 +3345,16 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun pushVocalCutParams() {
+        if (!engine.isLoaded) return
+        engine.nativeSetVocalCutParams(
+            vocalCutEnabled,
+            vocalCutStrength / 100f,
+            vocalBassKeepHz.toFloat(),
+            vocalMonoSafe
+        )
+    }
+
     private fun pushAllParams() {
         if (!engine.isLoaded) return
         engine.nativeSetMute(isMuted)
@@ -3080,6 +3364,7 @@ class MainActivity : AppCompatActivity() {
         pushEqParams()
         pushAntiFeedbackParams()
         pushMusicParams()
+        pushVocalCutParams()
     }
 
     private fun pollTelemetry() {
@@ -3089,7 +3374,7 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Throwable) {
             return
         }
-        if (t.size < 10) return
+        if (t.size < 12) return
 
         val running = t[0] > 0.5
         val isAAudio = t[1] > 0.5
@@ -3102,6 +3387,8 @@ class MainActivity : AppCompatActivity() {
         val outRms = t[7].toFloat()
         val clipped = t[8] > 0.5
         val needsRestart = t[9] > 0.5
+        val musicMid = t[10].toFloat()
+        val musicSide = t[11].toFloat()
 
         if (needsRestart && isRunning) {
             val now = System.currentTimeMillis()
@@ -3142,6 +3429,37 @@ class MainActivity : AppCompatActivity() {
             if (dur > 0L) {
                 musicSeekBar.progress = ((pos * 1000L) / dur).toInt().coerceIn(0, 1000)
             }
+        }
+
+        // Update live Stereo / Mono compatibility badge for Center Vocal Removal
+        val srcCh = sourceChannelCount.get()
+        if (isMusicPlaying.get() && running && musicMid > 0.005f) {
+            smoothedMidRms = smoothedMidRms * 0.85f + musicMid * 0.15f
+            smoothedSideRms = smoothedSideRms * 0.85f + musicSide * 0.15f
+            val ratio = if (smoothedMidRms > 0.005f) smoothedSideRms / smoothedMidRms else 0f
+            when {
+                srcCh == 1 || ratio < 0.08f -> {
+                    musicStereoBadge.text = "⚠️ ไฟล์เพลงเป็น Mono / เสียงซ้าย-ขวาเท่ากัน — ตัดเสียงร้อง L-R ไม่ได้ผลครับ"
+                    musicStereoBadge.setTextColor(colAmber)
+                }
+                ratio < 0.22f -> {
+                    musicStereoBadge.text = "Stereo แคบ (ตัดเสียงร้องได้บางส่วน) • CH: $srcCh"
+                    musicStereoBadge.setTextColor(colGoldLight)
+                }
+                else -> {
+                    musicStereoBadge.text = "Stereo แท้ ✓ พร้อมตัดเสียงร้อง L-R • CH: $srcCh"
+                    musicStereoBadge.setTextColor(colGreen)
+                }
+            }
+        } else if (srcCh == 1) {
+            musicStereoBadge.text = "⚠️ ไฟล์นี้มี 1 แชนแนล (Mono) — ไม่รองรับตัดเสียงร้อง L-R"
+            musicStereoBadge.setTextColor(colAmber)
+        } else if (selectedMusicUri != null) {
+            musicStereoBadge.text = "โหลดไฟล์แล้ว (กดเล่นเพลงเพื่อเช็กสัญญาณ Stereo/Mono)"
+            musicStereoBadge.setTextColor(colMuted)
+        } else {
+            musicStereoBadge.text = "สถานะไฟล์เพลง: รอเลือกไฟล์ Stereo"
+            musicStereoBadge.setTextColor(colMuted)
         }
     }
 
@@ -3237,12 +3555,20 @@ class MainActivity : AppCompatActivity() {
         musicVolSeek.progress = musicVolume.coerceIn(0, 150)
         musicVolVal.text = "$musicVolume%"
         muteMusicSwitch.isChecked = muteMusic
+
+        vocalCutSwitch.isChecked = vocalCutEnabled
+        vocalStrengthSeek.progress = vocalCutStrength.coerceIn(0, 100)
+        vocalStrengthVal.text = "$vocalCutStrength%"
+        vocalBassSeek.progress = ((vocalBassKeepHz - 60) / 10).coerceIn(0, 26)
+        vocalBassVal.text = "$vocalBassKeepHz Hz"
+        vocalMonoSafeSwitch.isChecked = vocalMonoSafe
+
         musicEqSwitch.isChecked = musicEqEnabled
 
         val presetNames = mapOf(
             "flat" to "พรีเซ็ต: ปกติ (Flat)",
             "bass" to "พรีเซ็ต: เบสแน่น",
-            "karaoke" to "พรีเซ็ต: คาราโอเกะ",
+            "karaoke" to "พรีเซ็ต: คาราโอเกะ L-R",
             "clear" to "พรีเซ็ต: โปร่งใส",
             "pop" to "พรีเซ็ต: ป๊อป / สด",
             "antiboom" to "พรีเซ็ต: กันลำโพงบวม",
@@ -3292,6 +3618,10 @@ class MainActivity : AppCompatActivity() {
             putBoolean("muteMusic", muteMusic)
             putBoolean("musicEqEnabled", musicEqEnabled)
             putString("musicPreset", musicPreset)
+            putBoolean("vocalCutEnabled", vocalCutEnabled)
+            putInt("vocalCutStrength", vocalCutStrength)
+            putInt("vocalBassKeepHz", vocalBassKeepHz)
+            putBoolean("vocalMonoSafe", vocalMonoSafe)
             for (b in 0 until 5) {
                 putInt("musicBand_$b", musicBandDb[b])
             }
@@ -3322,6 +3652,10 @@ class MainActivity : AppCompatActivity() {
         muteMusic = p.getBoolean("muteMusic", false)
         musicEqEnabled = p.getBoolean("musicEqEnabled", true)
         musicPreset = p.getString("musicPreset", "flat") ?: "flat"
+        vocalCutEnabled = p.getBoolean("vocalCutEnabled", false)
+        vocalCutStrength = p.getInt("vocalCutStrength", 100).coerceIn(0, 100)
+        vocalBassKeepHz = p.getInt("vocalBassKeepHz", 160).coerceIn(60, 320)
+        vocalMonoSafe = p.getBoolean("vocalMonoSafe", true)
         for (b in 0 until 5) {
             musicBandDb[b] = p.getInt("musicBand_$b", 0).coerceIn(-12, 12)
         }

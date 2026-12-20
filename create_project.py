@@ -1,34 +1,2447 @@
-# -*- coding: utf-8 -*-
-"""Generates the full Mii Pro Mic DSP Native Android project (Kotlin + C++ Oboe)."""
-import os
+#!/usr/bin/env python3
+"""
+Mii Pro Mic DSP — Native Android Project Generator (Kotlin + C++ Oboe / AAudio)
 
-FILES = {
-    "settings.gradle.kts": "pluginManagement {\n    repositories {\n        google()\n        mavenCentral()\n        gradlePluginPortal()\n    }\n}\n\ndependencyResolutionManagement {\n    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)\n    repositories {\n        google()\n        mavenCentral()\n    }\n}\n\nrootProject.name = \"MiiProMicDSP\"\ninclude(\":app\")\n",
-    "build.gradle.kts": "plugins {\n    id(\"com.android.application\") version \"8.7.3\" apply false\n    id(\"org.jetbrains.kotlin.android\") version \"2.0.21\" apply false\n}\n",
-    "gradle.properties": "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\nkotlin.code.style=official\nandroid.nonTransitiveRClass=true\n",
-    "app/build.gradle.kts": "plugins {\n    id(\"com.android.application\")\n    id(\"org.jetbrains.kotlin.android\")\n}\n\nandroid {\n    namespace = \"com.miipro.micdsp\"\n    compileSdk = 35\n    ndkVersion = \"27.3.13750724\"\n\n    defaultConfig {\n        applicationId = \"com.miipro.micdsp\"\n        minSdk = 24\n        targetSdk = 35\n        versionCode = 1\n        versionName = \"1.0.0\"\n\n        ndk {\n            abiFilters += listOf(\"arm64-v8a\", \"armeabi-v7a\")\n        }\n\n        externalNativeBuild {\n            cmake {\n                cppFlags += listOf(\"-std=c++17\", \"-O3\", \"-Wall\")\n                arguments += listOf(\"-DANDROID_STL=c++_shared\")\n            }\n        }\n    }\n\n    buildTypes {\n        debug {\n            isDebuggable = true\n        }\n        release {\n            isMinifyEnabled = false\n        }\n    }\n\n    compileOptions {\n        sourceCompatibility = JavaVersion.VERSION_17\n        targetCompatibility = JavaVersion.VERSION_17\n    }\n\n    kotlinOptions {\n        jvmTarget = \"17\"\n    }\n\n    buildFeatures {\n        prefab = true\n    }\n\n    externalNativeBuild {\n        cmake {\n            path = file(\"src/main/cpp/CMakeLists.txt\")\n            version = \"3.22.1\"\n        }\n    }\n\n    packaging {\n        jniLibs {\n            useLegacyPackaging = false\n        }\n    }\n}\n\ndependencies {\n    implementation(\"androidx.core:core-ktx:1.15.0\")\n    implementation(\"androidx.appcompat:appcompat:1.7.0\")\n    implementation(\"com.google.oboe:oboe:1.9.3\")\n}\n",
-    "app/src/main/AndroidManifest.xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n\n    <uses-permission android:name=\"android.permission.RECORD_AUDIO\" />\n    <uses-permission android:name=\"android.permission.MODIFY_AUDIO_SETTINGS\" />\n\n    <application\n        android:allowBackup=\"true\"\n        android:icon=\"@drawable/ic_launcher\"\n        android:label=\"@string/app_name\"\n        android:roundIcon=\"@drawable/ic_launcher\"\n        android:supportsRtl=\"true\"\n        android:theme=\"@style/Theme.MiiProMicDSP\">\n\n        <activity\n            android:name=\".MainActivity\"\n            android:exported=\"true\"\n            android:configChanges=\"orientation|screenSize|keyboardHidden\">\n            <intent-filter>\n                <action android:name=\"android.intent.action.MAIN\" />\n                <category android:name=\"android.intent.category.LAUNCHER\" />\n            </intent-filter>\n        </activity>\n\n    </application>\n\n</manifest>\n",
-    "app/src/main/res/values/strings.xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n    <string name=\"app_name\">Mii Pro Mic DSP</string>\n</resources>\n",
-    "app/src/main/res/values/themes.xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n    <style name=\"Theme.MiiProMicDSP\" parent=\"Theme.AppCompat.NoActionBar\">\n        <item name=\"android:windowBackground\">#111216</item>\n        <item name=\"android:statusBarColor\">#111216</item>\n        <item name=\"android:navigationBarColor\">#111216</item>\n        <item name=\"colorAccent\">#D4AF63</item>\n        <item name=\"colorPrimary\">#D4AF63</item>\n    </style>\n</resources>\n",
-    "app/src/main/res/drawable/ic_launcher.xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<vector xmlns:android=\"http://schemas.android.com/apk/res/android\"\n    android:width=\"108dp\"\n    android:height=\"108dp\"\n    android:viewportWidth=\"108\"\n    android:viewportHeight=\"108\">\n    <path\n        android:fillColor=\"#181A20\"\n        android:pathData=\"M0,0h108v108h-108z\" />\n    <path\n        android:fillColor=\"#D4AF63\"\n        android:pathData=\"M54,24c-6.6,0 -12,5.4 -12,12v18c0,6.6 5.4,12 12,12s12,-5.4 12,-12V36c0,-6.6 -5.4,-12 -12,-12z\" />\n    <path\n        android:strokeColor=\"#D4AF63\"\n        android:strokeWidth=\"5\"\n        android:strokeLineCap=\"round\"\n        android:fillColor=\"#00000000\"\n        android:pathData=\"M34,54c0,11 9,20 20,20s20,-9 20,-20M54,74v12M42,86h24\" />\n</vector>\n",
-    "app/src/main/cpp/CMakeLists.txt": "cmake_minimum_required(VERSION 3.22.1)\nproject(\"miipromicdsp\")\n\nset(CMAKE_CXX_STANDARD 17)\nset(CMAKE_CXX_STANDARD_REQUIRED ON)\n\nfind_package(oboe REQUIRED CONFIG)\n\nadd_library(miipromicdsp SHARED\n    OboeDspEngine.cpp\n    native-lib.cpp\n)\n\ntarget_link_libraries(miipromicdsp\n    oboe::oboe\n    android\n    log\n)\n",
-    "app/src/main/cpp/OboeDspEngine.h": "#ifndef MII_PRO_OBOE_DSP_ENGINE_H\n#define MII_PRO_OBOE_DSP_ENGINE_H\n\n#include <oboe/Oboe.h>\n#include <algorithm>\n#include <atomic>\n#include <cstddef>\n#include <cstdint>\n#include <memory>\n#include <mutex>\n#include <string>\n#include <vector>\n\nstruct DspTelemetry {\n    double inputRms = 0.0;\n    double outputRms = 0.0;\n    bool clip = false;\n    double latencyMs = 0.0;\n    int32_t sampleRate = 0;\n    int32_t burstFrames = 0;\n    bool isAAudio = false;\n    bool isExclusive = false;\n    bool isRunning = false;\n    bool usingHardwareAec = false;\n};\n\nclass OboeDspEngine : public oboe::AudioStreamDataCallback,\n                      public oboe::AudioStreamErrorCallback {\npublic:\n    OboeDspEngine() = default;\n    ~OboeDspEngine() override;\n\n    // Lifecycle\n    int32_t start(bool useHardwareAec);\n    void stop();\n    bool checkAndRestartIfNeeded();\n\n    // Real-time parameters (lock-free atomic updates)\n    void setMute(bool muted);\n    void setMonitorOut(bool enabled);\n    void setDemoMode(bool enabled);\n    void setEchoParams(bool enabled, float echoMix, float delayMs, float feedback, float reverbMix);\n    void setEqParams(float micGain, float lowCutHz, float bassDb, float midDb, float trebleDb, bool limiterEnabled);\n\n    DspTelemetry getTelemetry() const;\n    std::string getLastError() const;\n\n    // Oboe callbacks\n    oboe::DataCallbackResult onAudioReady(oboe::AudioStream *audioStream,\n                                          void *audioData,\n                                          int32_t numFrames) override;\n    void onErrorAfterClose(oboe::AudioStream *audioStream,\n                           oboe::Result error) override;\n\nprivate:\n    struct Biquad {\n        float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f;\n        float a1 = 0.0f, a2 = 0.0f;\n        float z1 = 0.0f, z2 = 0.0f;\n\n        inline float process(float x) {\n            float y = b0 * x + z1;\n            z1 = b1 * x - a1 * y + z2;\n            z2 = b2 * x - a2 * y;\n            if (z1 > -1e-15f && z1 < 1e-15f) z1 = 0.0f;\n            if (z2 > -1e-15f && z2 < 1e-15f) z2 = 0.0f;\n            return y;\n        }\n        inline void reset() { z1 = 0.0f; z2 = 0.0f; }\n    };\n\n    struct CombFilter {\n        std::vector<float> buf;\n        size_t idx = 0;\n        float filterStore = 0.0f;\n        float feedback = 0.78f;\n        float damp = 0.35f;\n\n        void init(size_t size) {\n            buf.assign(size > 16 ? size : 16, 0.0f);\n            idx = 0;\n            filterStore = 0.0f;\n        }\n        void clear() {\n            std::fill(buf.begin(), buf.end(), 0.0f);\n            idx = 0;\n            filterStore = 0.0f;\n        }\n        inline float process(float input) {\n            float out = buf[idx];\n            filterStore = out * (1.0f - damp) + filterStore * damp;\n            if (filterStore > -1e-15f && filterStore < 1e-15f) filterStore = 0.0f;\n            float next = input + filterStore * feedback;\n            if (next > 1.5f) next = 1.5f;\n            if (next < -1.5f) next = -1.5f;\n            buf[idx] = next;\n            idx = (idx + 1) % buf.size();\n            return out;\n        }\n    };\n\n    struct AllPassFilter {\n        std::vector<float> buf;\n        size_t idx = 0;\n        float gain = 0.5f;\n\n        void init(size_t size) {\n            buf.assign(size > 8 ? size : 8, 0.0f);\n            idx = 0;\n        }\n        void clear() {\n            std::fill(buf.begin(), buf.end(), 0.0f);\n            idx = 0;\n        }\n        inline float process(float input) {\n            float bufOut = buf[idx];\n            float y = -input + bufOut;\n            buf[idx] = input + bufOut * gain;\n            if (buf[idx] > -1e-15f && buf[idx] < 1e-15f) buf[idx] = 0.0f;\n            idx = (idx + 1) % buf.size();\n            return y;\n        }\n    };\n\n    void prepareDsp(int32_t sampleRate, int32_t maxCallbackFrames);\n    void clearFxBuffers();\n    void updateBiquadsIfNeeded();\n    void computeHighPass(Biquad &f, float freq, float q);\n    void computeLowShelf(Biquad &f, float freq, float gainDb);\n    void computePeaking(Biquad &f, float freq, float q, float gainDb);\n    void computeHighShelf(Biquad &f, float freq, float gainDb);\n    float nextDemoSample();\n    void closeStreamsLocked();\n    void setLastError(const std::string &err);\n\n    // Streams (guarded by mStreamLock outside audio callbacks)\n    std::mutex mStreamLock;\n    std::shared_ptr<oboe::AudioStream> mOutputStream;\n    std::shared_ptr<oboe::AudioStream> mInputStream;\n\n    std::atomic<bool> mIsRunning{false};\n    std::atomic<bool> mNeedsRestart{false};\n    std::atomic<bool> mUseHardwareAec{false};\n\n    // Live control parameters\n    std::atomic<bool> mMuted{false};\n    std::atomic<bool> mMonitorOut{true};\n    std::atomic<bool> mDemoMode{false};\n\n    std::atomic<bool> mEchoEnabled{false};\n    std::atomic<float> mEchoMix{0.0f};\n    std::atomic<float> mDelayMs{220.0f};\n    std::atomic<float> mFeedback{0.28f};\n    std::atomic<float> mReverbMix{0.0f};\n\n    std::atomic<float> mMicGain{1.0f};\n    std::atomic<float> mLowCutHz{100.0f};\n    std::atomic<float> mBassDb{-2.0f};\n    std::atomic<float> mMidDb{3.0f};\n    std::atomic<float> mTrebleDb{2.0f};\n    std::atomic<bool> mLimiterEnabled{true};\n\n    // Telemetry\n    std::atomic<float> mInputRms{0.0f};\n    std::atomic<float> mOutputRms{0.0f};\n    mutable std::atomic<bool> mClipFlag{false};\n    std::atomic<double> mLatencyMs{0.0};\n    std::atomic<int32_t> mSampleRate{48000};\n    std::atomic<int32_t> mBurstFrames{0};\n    std::atomic<int32_t> mOutputChannels{1};\n    std::atomic<bool> mIsAAudio{false};\n    std::atomic<bool> mIsExclusive{false};\n\n    mutable std::mutex mErrLock;\n    std::string mLastError;\n\n    // Pre-allocated audio-thread buffers (no allocations in callback)\n    std::vector<float> mInputScratch;\n    std::vector<float> mDelayBuf;\n    size_t mDelayWriteIdx = 0;\n    float mSmoothedDelaySamples = 10560.0f;\n    float mSmoothedGain = 1.0f;\n    float mSmoothedMute = 1.0f;\n    float mSmoothedMonitor = 1.0f;\n    bool mWasFxActive = false;\n    bool mWasMuted = false;\n    int32_t mDrainCallbacks = 0;\n\n    // Reverb filters\n    CombFilter mCombs[4];\n    AllPassFilter mAllPass[2];\n\n    // Biquad EQ filters & parameter cache\n    Biquad mHighPass, mLowShelf, mMidPeak, mHighShelf;\n    float mCachedLowCut = -1.0f;\n    float mCachedBass = -999.0f;\n    float mCachedMid = -999.0f;\n    float mCachedTreble = -999.0f;\n\n    // Demo vocal-range test signal state\n    int32_t mDemoCounter = 0;\n    double mDemoPhase1 = 0.0;\n    double mDemoPhase2 = 0.0;\n};\n\n#endif // MII_PRO_OBOE_DSP_ENGINE_H\n",
-    "app/src/main/cpp/OboeDspEngine.cpp": "#include \"OboeDspEngine.h\"\n#include <android/log.h>\n#include <algorithm>\n#include <cmath>\n\n#define LOG_TAG \"MiiProOboe\"\n#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)\n#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)\n\nstatic constexpr float kPi = 3.14159265358979323846f;\n\nOboeDspEngine::~OboeDspEngine() {\n    stop();\n}\n\nvoid OboeDspEngine::setLastError(const std::string &err) {\n    std::lock_guard<std::mutex> lock(mErrLock);\n    mLastError = err;\n}\n\nstd::string OboeDspEngine::getLastError() const {\n    std::lock_guard<std::mutex> lock(mErrLock);\n    return mLastError;\n}\n\nvoid OboeDspEngine::prepareDsp(int32_t sampleRate, int32_t maxCallbackFrames) {\n    const int32_t sr = sampleRate > 8000 ? sampleRate : 48000;\n    mSampleRate.store(sr, std::memory_order_release);\n\n    const size_t scratchSize = static_cast<size_t>(std::max<int32_t>(4096, maxCallbackFrames * 2));\n    mInputScratch.assign(scratchSize, 0.0f);\n\n    // 800 ms max circular delay line (supports up to 600 ms cleanly)\n    const size_t delayLen = static_cast<size_t>(sr * 0.80f) + 64;\n    mDelayBuf.assign(delayLen, 0.0f);\n    mDelayWriteIdx = 0;\n    mSmoothedDelaySamples = (mDelayMs.load() / 1000.0f) * static_cast<float>(sr);\n\n    // Sample-rate scaled Schroeder reverb\n    mCombs[0].init(static_cast<size_t>(sr * 0.0297f));\n    mCombs[1].init(static_cast<size_t>(sr * 0.0371f));\n    mCombs[2].init(static_cast<size_t>(sr * 0.0411f));\n    mCombs[3].init(static_cast<size_t>(sr * 0.0437f));\n    mAllPass[0].init(static_cast<size_t>(sr * 0.0050f));\n    mAllPass[1].init(static_cast<size_t>(sr * 0.0017f));\n\n    mHighPass.reset();\n    mLowShelf.reset();\n    mMidPeak.reset();\n    mHighShelf.reset();\n    mCachedLowCut = -1.0f;\n    mCachedBass = -999.0f;\n    mCachedMid = -999.0f;\n    mCachedTreble = -999.0f;\n    updateBiquadsIfNeeded();\n\n    mSmoothedGain = mMicGain.load();\n    mSmoothedMute = mMuted.load() ? 0.0f : 1.0f;\n    mSmoothedMonitor = mMonitorOut.load() ? 1.0f : 0.0f;\n    mWasFxActive = mEchoEnabled.load();\n    mWasMuted = mMuted.load();\n    mDemoCounter = 0;\n    mDemoPhase1 = 0.0;\n    mDemoPhase2 = 0.0;\n}\n\nvoid OboeDspEngine::clearFxBuffers() {\n    std::fill(mDelayBuf.begin(), mDelayBuf.end(), 0.0f);\n    mDelayWriteIdx = 0;\n    for (int i = 0; i < 4; ++i) mCombs[i].clear();\n    for (int i = 0; i < 2; ++i) mAllPass[i].clear();\n}\n\nint32_t OboeDspEngine::start(bool useHardwareAec) {\n    std::lock_guard<std::mutex> lock(mStreamLock);\n    closeStreamsLocked();\n    mNeedsRestart.store(false);\n    mUseHardwareAec.store(useHardwareAec);\n    setLastError(\"\");\n\n    // 1. Open Output stream first for optimal native sample rate & burst size\n    oboe::AudioStreamBuilder outBuilder;\n    outBuilder.setDirection(oboe::Direction::Output)\n        ->setPerformanceMode(oboe::PerformanceMode::LowLatency)\n        ->setSharingMode(oboe::SharingMode::Exclusive)\n        ->setFormat(oboe::AudioFormat::Float)\n        ->setChannelCount(oboe::ChannelCount::Unspecified)\n        ->setUsage(oboe::Usage::Media)\n        ->setContentType(oboe::ContentType::Music)\n        ->setDataCallback(this)\n        ->setErrorCallback(this);\n\n    oboe::Result result = outBuilder.openStream(mOutputStream);\n    if (result != oboe::Result::OK || !mOutputStream) {\n        std::string msg = std::string(\"Open output failed: \") + oboe::convertToText(result);\n        LOGE(\"%s\", msg.c_str());\n        setLastError(msg);\n        return -1;\n    }\n\n    const int32_t outSr = mOutputStream->getSampleRate();\n    const int32_t outCh = std::max<int32_t>(1, mOutputStream->getChannelCount());\n    const int32_t outCap = std::max<int32_t>(256, mOutputStream->getBufferCapacityInFrames());\n    const int32_t outBurst = std::max<int32_t>(64, mOutputStream->getFramesPerBurst());\n\n    // Set buffer size to 2 bursts for low latency with minimal glitches\n    mOutputStream->setBufferSizeInFrames(outBurst * 2);\n\n    mOutputChannels.store(outCh);\n    mBurstFrames.store(outBurst);\n    mIsAAudio.store(mOutputStream->getAudioApi() == oboe::AudioApi::AAudio);\n    mIsExclusive.store(mOutputStream->getSharingMode() == oboe::SharingMode::Exclusive);\n\n    // 2. Open Input stream matching Output sample rate\n    oboe::AudioStreamBuilder inBuilder;\n    inBuilder.setDirection(oboe::Direction::Input)\n        ->setPerformanceMode(oboe::PerformanceMode::LowLatency)\n        ->setSharingMode(oboe::SharingMode::Exclusive)\n        ->setFormat(oboe::AudioFormat::Float)\n        ->setChannelCount(oboe::ChannelCount::Mono)\n        ->setSampleRate(outSr)\n        ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)\n        ->setInputPreset(useHardwareAec ? oboe::InputPreset::VoiceCommunication\n                                        : oboe::InputPreset::VoiceRecognition)\n        ->setBufferCapacityInFrames(outCap * 2);\n\n    result = inBuilder.openStream(mInputStream);\n    if (result != oboe::Result::OK || !mInputStream) {\n        // Fallback to Generic preset if device rejects VoiceRecognition/VoiceCommunication\n        inBuilder.setInputPreset(oboe::InputPreset::Generic);\n        result = inBuilder.openStream(mInputStream);\n    }\n    if (result != oboe::Result::OK || !mInputStream) {\n        std::string msg = std::string(\"Open input failed: \") + oboe::convertToText(result);\n        LOGE(\"%s\", msg.c_str());\n        setLastError(msg);\n        closeStreamsLocked();\n        return -2;\n    }\n\n    prepareDsp(outSr, outCap);\n    mDrainCallbacks = 4;\n\n    // Start input first, then output\n    result = mInputStream->requestStart();\n    if (result != oboe::Result::OK) {\n        std::string msg = std::string(\"Start input failed: \") + oboe::convertToText(result);\n        LOGE(\"%s\", msg.c_str());\n        setLastError(msg);\n        closeStreamsLocked();\n        return -3;\n    }\n\n    mIsRunning.store(true, std::memory_order_release);\n    result = mOutputStream->requestStart();\n    if (result != oboe::Result::OK) {\n        mIsRunning.store(false, std::memory_order_release);\n        std::string msg = std::string(\"Start output failed: \") + oboe::convertToText(result);\n        LOGE(\"%s\", msg.c_str());\n        setLastError(msg);\n        closeStreamsLocked();\n        return -4;\n    }\n\n    // Estimate initial round-trip latency from bursts/Oboe API\n    double outLatMs = 0.0;\n    auto latRes = mOutputStream->calculateLatencyMillis();\n    if (latRes == oboe::Result::OK && latRes.value() > 0.0) {\n        outLatMs = latRes.value();\n    } else {\n        outLatMs = (static_cast<double>(outBurst) * 2.0 / static_cast<double>(outSr)) * 1000.0;\n    }\n    const double inLatMs = (static_cast<double>(mInputStream->getFramesPerBurst()) / static_cast<double>(outSr)) * 1000.0;\n    mLatencyMs.store(outLatMs + inLatMs);\n\n    LOGI(\"Oboe started: %d Hz, ch=%d, burst=%d, api=%s, sharing=%s\",\n         outSr, outCh, outBurst,\n         mIsAAudio.load() ? \"AAudio\" : \"OpenSLES\",\n         mIsExclusive.load() ? \"Exclusive\" : \"Shared\");\n    return 0;\n}\n\nvoid OboeDspEngine::stop() {\n    std::lock_guard<std::mutex> lock(mStreamLock);\n    closeStreamsLocked();\n}\n\nvoid OboeDspEngine::closeStreamsLocked() {\n    mIsRunning.store(false, std::memory_order_release);\n    if (mOutputStream) {\n        mOutputStream->requestStop();\n        mOutputStream->close();\n        mOutputStream.reset();\n    }\n    if (mInputStream) {\n        mInputStream->requestStop();\n        mInputStream->close();\n        mInputStream.reset();\n    }\n    mInputRms.store(0.0f);\n    mOutputRms.store(0.0f);\n    mClipFlag.store(false);\n    mLatencyMs.store(0.0);\n    mBurstFrames.store(0);\n}\n\nbool OboeDspEngine::checkAndRestartIfNeeded() {\n    if (!mNeedsRestart.exchange(false)) return false;\n    const bool aec = mUseHardwareAec.load();\n    LOGI(\"Audio route changed/disconnected, restarting Oboe streams...\");\n    return start(aec) == 0;\n}\n\nvoid OboeDspEngine::onErrorAfterClose(oboe::AudioStream * /*audioStream*/, oboe::Result error) {\n    mIsRunning.store(false, std::memory_order_release);\n    if (error == oboe::Result::ErrorDisconnected) {\n        mNeedsRestart.store(true, std::memory_order_release);\n    } else {\n        setLastError(std::string(\"Stream error: \") + oboe::convertToText(error));\n    }\n}\n\nvoid OboeDspEngine::setMute(bool muted) { mMuted.store(muted, std::memory_order_release); }\nvoid OboeDspEngine::setMonitorOut(bool enabled) { mMonitorOut.store(enabled, std::memory_order_release); }\nvoid OboeDspEngine::setDemoMode(bool enabled) { mDemoMode.store(enabled, std::memory_order_release); }\n\nvoid OboeDspEngine::setEchoParams(bool enabled, float echoMix, float delayMs, float feedback, float reverbMix) {\n    mEchoEnabled.store(enabled, std::memory_order_release);\n    mEchoMix.store(std::clamp(echoMix, 0.0f, 1.0f), std::memory_order_release);\n    mDelayMs.store(std::clamp(delayMs, 60.0f, 600.0f), std::memory_order_release);\n    // Hard ceiling at 0.70 to prevent runaway howling loops\n    mFeedback.store(std::clamp(feedback, 0.0f, 0.70f), std::memory_order_release);\n    mReverbMix.store(std::clamp(reverbMix, 0.0f, 0.60f), std::memory_order_release);\n}\n\nvoid OboeDspEngine::setEqParams(float micGain, float lowCutHz, float bassDb, float midDb, float trebleDb, bool limiterEnabled) {\n    mMicGain.store(std::clamp(micGain, 0.0f, 2.5f), std::memory_order_release);\n    mLowCutHz.store(std::clamp(lowCutHz, 20.0f, 250.0f), std::memory_order_release);\n    mBassDb.store(std::clamp(bassDb, -12.0f, 12.0f), std::memory_order_release);\n    mMidDb.store(std::clamp(midDb, -12.0f, 12.0f), std::memory_order_release);\n    mTrebleDb.store(std::clamp(trebleDb, -12.0f, 12.0f), std::memory_order_release);\n    mLimiterEnabled.store(limiterEnabled, std::memory_order_release);\n}\n\nDspTelemetry OboeDspEngine::getTelemetry() const {\n    DspTelemetry t;\n    t.inputRms = mInputRms.load(std::memory_order_relaxed);\n    t.outputRms = mOutputRms.load(std::memory_order_relaxed);\n    t.clip = mClipFlag.exchange(false, std::memory_order_relaxed);\n    t.latencyMs = mLatencyMs.load(std::memory_order_relaxed);\n    t.sampleRate = mSampleRate.load(std::memory_order_relaxed);\n    t.burstFrames = mBurstFrames.load(std::memory_order_relaxed);\n    t.isAAudio = mIsAAudio.load(std::memory_order_relaxed);\n    t.isExclusive = mIsExclusive.load(std::memory_order_relaxed);\n    t.isRunning = mIsRunning.load(std::memory_order_relaxed);\n    t.usingHardwareAec = mUseHardwareAec.load(std::memory_order_relaxed);\n    return t;\n}\n\nvoid OboeDspEngine::updateBiquadsIfNeeded() {\n    const float lc = mLowCutHz.load(std::memory_order_relaxed);\n    const float b = mBassDb.load(std::memory_order_relaxed);\n    const float m = mMidDb.load(std::memory_order_relaxed);\n    const float tr = mTrebleDb.load(std::memory_order_relaxed);\n\n    if (std::fabs(lc - mCachedLowCut) > 0.1f) {\n        computeHighPass(mHighPass, lc, 0.7071f);\n        mCachedLowCut = lc;\n    }\n    if (std::fabs(b - mCachedBass) > 0.05f) {\n        computeLowShelf(mLowShelf, 200.0f, b);\n        mCachedBass = b;\n    }\n    if (std::fabs(m - mCachedMid) > 0.05f) {\n        computePeaking(mMidPeak, 1200.0f, 1.0f, m);\n        mCachedMid = m;\n    }\n    if (std::fabs(tr - mCachedTreble) > 0.05f) {\n        computeHighShelf(mHighShelf, 4000.0f, tr);\n        mCachedTreble = tr;\n    }\n}\n\nvoid OboeDspEngine::computeHighPass(Biquad &f, float freq, float q) {\n    const float sr = static_cast<float>(mSampleRate.load(std::memory_order_relaxed));\n    const float fc = std::clamp(freq, 15.0f, sr * 0.45f);\n    const float w = 2.0f * kPi * fc / sr;\n    const float cosW = std::cos(w);\n    const float sinW = std::sin(w);\n    const float alpha = sinW / (2.0f * q);\n    const float a0 = 1.0f + alpha;\n    f.b0 = ((1.0f + cosW) * 0.5f) / a0;\n    f.b1 = (-(1.0f + cosW)) / a0;\n    f.b2 = f.b0;\n    f.a1 = (-2.0f * cosW) / a0;\n    f.a2 = (1.0f - alpha) / a0;\n}\n\nvoid OboeDspEngine::computeLowShelf(Biquad &f, float freq, float gainDb) {\n    const float sr = static_cast<float>(mSampleRate.load(std::memory_order_relaxed));\n    const float fc = std::clamp(freq, 20.0f, sr * 0.45f);\n    const float A = std::pow(10.0f, gainDb / 40.0f);\n    const float w = 2.0f * kPi * fc / sr;\n    const float cosW = std::cos(w);\n    const float sinW = std::sin(w);\n    const float alpha = sinW * 0.70710678f;\n    const float twoSqrtAAlpha = 2.0f * std::sqrt(A) * alpha;\n    const float a0 = (A + 1.0f) + (A - 1.0f) * cosW + twoSqrtAAlpha;\n    f.b0 = (A * ((A + 1.0f) - (A - 1.0f) * cosW + twoSqrtAAlpha)) / a0;\n    f.b1 = (2.0f * A * ((A - 1.0f) - (A + 1.0f) * cosW)) / a0;\n    f.b2 = (A * ((A + 1.0f) - (A - 1.0f) * cosW - twoSqrtAAlpha)) / a0;\n    f.a1 = (-2.0f * ((A - 1.0f) + (A + 1.0f) * cosW)) / a0;\n    f.a2 = ((A + 1.0f) + (A - 1.0f) * cosW - twoSqrtAAlpha) / a0;\n}\n\nvoid OboeDspEngine::computePeaking(Biquad &f, float freq, float q, float gainDb) {\n    const float sr = static_cast<float>(mSampleRate.load(std::memory_order_relaxed));\n    const float fc = std::clamp(freq, 20.0f, sr * 0.45f);\n    const float A = std::pow(10.0f, gainDb / 40.0f);\n    const float w = 2.0f * kPi * fc / sr;\n    const float cosW = std::cos(w);\n    const float sinW = std::sin(w);\n    const float alpha = sinW / (2.0f * q);\n    const float a0 = 1.0f + alpha / A;\n    f.b0 = (1.0f + alpha * A) / a0;\n    f.b1 = (-2.0f * cosW) / a0;\n    f.b2 = (1.0f - alpha * A) / a0;\n    f.a1 = (-2.0f * cosW) / a0;\n    f.a2 = (1.0f - alpha / A) / a0;\n}\n\nvoid OboeDspEngine::computeHighShelf(Biquad &f, float freq, float gainDb) {\n    const float sr = static_cast<float>(mSampleRate.load(std::memory_order_relaxed));\n    const float fc = std::clamp(freq, 20.0f, sr * 0.45f);\n    const float A = std::pow(10.0f, gainDb / 40.0f);\n    const float w = 2.0f * kPi * fc / sr;\n    const float cosW = std::cos(w);\n    const float sinW = std::sin(w);\n    const float alpha = sinW * 0.70710678f;\n    const float twoSqrtAAlpha = 2.0f * std::sqrt(A) * alpha;\n    const float a0 = (A + 1.0f) - (A - 1.0f) * cosW + twoSqrtAAlpha;\n    f.b0 = (A * ((A + 1.0f) + (A - 1.0f) * cosW + twoSqrtAAlpha)) / a0;\n    f.b1 = (-2.0f * A * ((A - 1.0f) + (A + 1.0f) * cosW)) / a0;\n    f.b2 = (A * ((A + 1.0f) + (A - 1.0f) * cosW - twoSqrtAAlpha)) / a0;\n    f.a1 = (2.0f * ((A - 1.0f) - (A + 1.0f) * cosW)) / a0;\n    f.a2 = ((A + 1.0f) - (A - 1.0f) * cosW - twoSqrtAAlpha) / a0;\n}\n\nfloat OboeDspEngine::nextDemoSample() {\n    const int32_t sr = mSampleRate.load(std::memory_order_relaxed);\n    const int32_t period = static_cast<int32_t>(sr * 1.5f);\n    const int32_t pos = mDemoCounter;\n    mDemoCounter = (mDemoCounter + 1) % (period > 0 ? period : 48000);\n\n    const float tSec = static_cast<float>(pos) / static_cast<float>(sr);\n    if (tSec > 0.44f) return 0.0f;\n\n    const double freq = (tSec < 0.20f) ? 261.63 : 329.63; // C4 -> E4\n    mDemoPhase1 += freq / static_cast<double>(sr);\n    if (mDemoPhase1 >= 1.0) mDemoPhase1 -= 1.0;\n    mDemoPhase2 += (freq * 2.0) / static_cast<double>(sr);\n    if (mDemoPhase2 >= 1.0) mDemoPhase2 -= 1.0;\n\n    // Warm vocal-like fundamental + light 2nd harmonic\n    const float sig = static_cast<float>(\n        0.78 * std::sin(2.0 * kPi * mDemoPhase1) +\n        0.22 * std::sin(2.0 * kPi * mDemoPhase2));\n\n    float env = 1.0f;\n    if (tSec < 0.02f) env = tSec / 0.02f;\n    else if (tSec > 0.36f) env = (0.44f - tSec) / 0.08f;\n    else if (tSec > 0.175f && tSec < 0.21f) env = 0.25f;\n    return sig * env * 0.42f;\n}\n\noboe::DataCallbackResult OboeDspEngine::onAudioReady(oboe::AudioStream * /*audioStream*/,\n                                                     void *audioData,\n                                                     int32_t numFrames) {\n    float *out = static_cast<float *>(audioData);\n    const int32_t outCh = std::max<int32_t>(1, mOutputChannels.load(std::memory_order_relaxed));\n\n    if (!mIsRunning.load(std::memory_order_acquire) || !out || numFrames <= 0) {\n        if (out && numFrames > 0) {\n            std::fill(out, out + (static_cast<size_t>(numFrames) * outCh), 0.0f);\n        }\n        return oboe::DataCallbackResult::Continue;\n    }\n\n    const int32_t frames = std::min<int32_t>(numFrames, static_cast<int32_t>(mInputScratch.size()));\n    const bool demo = mDemoMode.load(std::memory_order_relaxed);\n\n    if (demo) {\n        for (int32_t i = 0; i < frames; ++i) {\n            mInputScratch[i] = nextDemoSample();\n        }\n    } else if (mInputStream) {\n        // Drain initial buffered bursts so latency stays minimal\n        if (mDrainCallbacks > 0) {\n            while (true) {\n                auto drainRes = mInputStream->read(mInputScratch.data(), frames, 0);\n                if (drainRes != oboe::Result::OK || drainRes.value() <= 0) break;\n            }\n            --mDrainCallbacks;\n            std::fill(mInputScratch.begin(), mInputScratch.begin() + frames, 0.0f);\n        } else {\n            auto readRes = mInputStream->read(mInputScratch.data(), frames, 0);\n            int32_t got = (readRes == oboe::Result::OK) ? readRes.value() : 0;\n            if (got < 0) got = 0;\n            if (got < frames) {\n                std::fill(mInputScratch.begin() + got, mInputScratch.begin() + frames, 0.0f);\n            }\n        }\n    } else {\n        std::fill(mInputScratch.begin(), mInputScratch.begin() + frames, 0.0f);\n    }\n\n    updateBiquadsIfNeeded();\n\n    const bool muted = mMuted.load(std::memory_order_relaxed);\n    const bool monitor = mMonitorOut.load(std::memory_order_relaxed);\n    const bool echoOn = mEchoEnabled.load(std::memory_order_relaxed) && !muted;\n    const float targetGain = mMicGain.load(std::memory_order_relaxed);\n    const float targetMute = muted ? 0.0f : 1.0f;\n    const float targetMonitor = (monitor && !muted) ? 1.0f : 0.0f;\n    const float echoMix = mEchoMix.load(std::memory_order_relaxed);\n    const float fb = std::min(0.70f, mFeedback.load(std::memory_order_relaxed));\n    const float revMix = mReverbMix.load(std::memory_order_relaxed);\n    const bool limiter = mLimiterEnabled.load(std::memory_order_relaxed);\n\n    // Instant tail flush when turning Mute ON or Echo OFF\n    if ((muted && !mWasMuted) || (!echoOn && mWasFxActive)) {\n        clearFxBuffers();\n    }\n    mWasMuted = muted;\n    mWasFxActive = echoOn;\n\n    const float sr = static_cast<float>(mSampleRate.load(std::memory_order_relaxed));\n    const float targetDelaySamples = std::clamp((mDelayMs.load(std::memory_order_relaxed) / 1000.0f) * sr,\n                                                64.0f,\n                                                static_cast<float>(mDelayBuf.size() - 4));\n    const size_t delaySize = mDelayBuf.size();\n    const float delaySizeF = static_cast<float>(delaySize);\n\n    double inSumSq = 0.0;\n    double outSumSq = 0.0;\n    bool clipped = false;\n\n    for (int32_t i = 0; i < frames; ++i) {\n        const float rawIn = mInputScratch[i];\n        inSumSq += static_cast<double>(rawIn) * static_cast<double>(rawIn);\n\n        // Fast click-free smoothing (~1-2 ms)\n        mSmoothedGain += 0.015f * (targetGain - mSmoothedGain);\n        mSmoothedMute += 0.08f * (targetMute - mSmoothedMute);\n        mSmoothedMonitor += 0.08f * (targetMonitor - mSmoothedMonitor);\n        mSmoothedDelaySamples += 0.002f * (targetDelaySamples - mSmoothedDelaySamples);\n\n        float x = muted ? 0.0f : (rawIn * mSmoothedGain);\n\n        // EQ chain\n        x = mHighPass.process(x);\n        x = mLowShelf.process(x);\n        x = mMidPeak.process(x);\n        x = mHighShelf.process(x);\n\n        float wetEcho = 0.0f;\n        float wetRev = 0.0f;\n\n        if (echoOn && delaySize > 8) {\n            // Fractional linear-interpolated delay line\n            float readPos = static_cast<float>(mDelayWriteIdx) - mSmoothedDelaySamples;\n            while (readPos < 0.0f) readPos += delaySizeF;\n            const size_t idx0 = static_cast<size_t>(readPos) % delaySize;\n            const size_t idx1 = (idx0 + 1) % delaySize;\n            const float frac = readPos - std::floor(readPos);\n            const float delayed = mDelayBuf[idx0] + frac * (mDelayBuf[idx1] - mDelayBuf[idx0]);\n            wetEcho = delayed * echoMix;\n\n            float writeVal = x + delayed * fb;\n            if (writeVal > 1.5f) writeVal = 1.5f;\n            if (writeVal < -1.5f) writeVal = -1.5f;\n            mDelayBuf[mDelayWriteIdx] = writeVal;\n            mDelayWriteIdx = (mDelayWriteIdx + 1) % delaySize;\n\n            if (revMix > 0.001f) {\n                float r = 0.0f;\n                r += mCombs[0].process(x);\n                r += mCombs[1].process(x);\n                r += mCombs[2].process(x);\n                r += mCombs[3].process(x);\n                r *= 0.25f;\n                r = mAllPass[0].process(r);\n                r = mAllPass[1].process(r);\n                wetRev = r * revMix;\n            }\n        }\n\n        float y = (x + wetEcho + wetRev) * mSmoothedMute;\n\n        // Zero-latency soft limiter to guard speakers against clipping distortion\n        if (limiter) {\n            const float absY = std::fabs(y);\n            if (absY > 0.72f) {\n                const float sign = (y >= 0.0f) ? 1.0f : -1.0f;\n                const float excess = absY - 0.72f;\n                y = sign * (0.72f + 0.26f * std::tanh(excess / 0.26f));\n            }\n        }\n        if (y > 0.99f) { y = 0.99f; clipped = true; }\n        else if (y < -0.99f) { y = -0.99f; clipped = true; }\n        else if (std::fabs(y) > 0.95f) { clipped = true; }\n\n        outSumSq += static_cast<double>(y) * static_cast<double>(y);\n        const float monSample = y * mSmoothedMonitor;\n        for (int32_t ch = 0; ch < outCh; ++ch) {\n            out[i * outCh + ch] = monSample;\n        }\n    }\n\n    // Zero-fill any extra frames if callback exceeded pre-allocated scratch\n    for (int32_t i = frames; i < numFrames; ++i) {\n        for (int32_t ch = 0; ch < outCh; ++ch) {\n            out[i * outCh + ch] = 0.0f;\n        }\n    }\n\n    const float invN = 1.0f / static_cast<float>(frames > 0 ? frames : 1);\n    mInputRms.store(std::sqrt(static_cast<float>(inSumSq) * invN), std::memory_order_relaxed);\n    mOutputRms.store(std::sqrt(static_cast<float>(outSumSq) * invN), std::memory_order_relaxed);\n    if (clipped) mClipFlag.store(true, std::memory_order_relaxed);\n\n    return oboe::DataCallbackResult::Continue;\n}\n",
-    "app/src/main/cpp/native-lib.cpp": "#include <jni.h>\n#include \"OboeDspEngine.h\"\n\nstatic OboeDspEngine gEngine;\n\nextern \"C\" {\n\nJNIEXPORT jint JNICALL\nJava_com_miipro_micdsp_NativeAudioEngine_nativeStart(JNIEnv *, jobject, jboolean useHardwareAec) {\n    return gEngine.start(useHardwareAec == JNI_TRUE);\n}\n\nJNIEXPORT void JNICALL\nJava_com_miipro_micdsp_NativeAudioEngine_nativeStop(JNIEnv *, jobject) {\n    gEngine.stop();\n}\n\nJNIEXPORT jboolean JNICALL\nJava_com_miipro_micdsp_NativeAudioEngine_nativeCheckAndRestartIfNeeded(JNIEnv *, jobject) {\n    return gEngine.checkAndRestartIfNeeded() ? JNI_TRUE : JNI_FALSE;\n}\n\nJNIEXPORT void JNICALL\nJava_com_miipro_micdsp_NativeAudioEngine_nativeSetMute(JNIEnv *, jobject, jboolean muted) {\n    gEngine.setMute(muted == JNI_TRUE);\n}\n\nJNIEXPORT void JNICALL\nJava_com_miipro_micdsp_NativeAudioEngine_nativeSetMonitorOut(JNIEnv *, jobject, jboolean enabled) {\n    gEngine.setMonitorOut(enabled == JNI_TRUE);\n}\n\nJNIEXPORT void JNICALL\nJava_com_miipro_micdsp_NativeAudioEngine_nativeSetDemoMode(JNIEnv *, jobject, jboolean enabled) {\n    gEngine.setDemoMode(enabled == JNI_TRUE);\n}\n\nJNIEXPORT void JNICALL\nJava_com_miipro_micdsp_NativeAudioEngine_nativeSetEchoParams(\n        JNIEnv *, jobject,\n        jboolean enabled, jfloat echoMix, jfloat delayMs, jfloat feedback, jfloat reverbMix) {\n    gEngine.setEchoParams(enabled == JNI_TRUE, echoMix, delayMs, feedback, reverbMix);\n}\n\nJNIEXPORT void JNICALL\nJava_com_miipro_micdsp_NativeAudioEngine_nativeSetEqParams(\n        JNIEnv *, jobject,\n        jfloat micGain, jfloat lowCutHz, jfloat bassDb, jfloat midDb, jfloat trebleDb, jboolean limiterEnabled) {\n    gEngine.setEqParams(micGain, lowCutHz, bassDb, midDb, trebleDb, limiterEnabled == JNI_TRUE);\n}\n\nJNIEXPORT jdoubleArray JNICALL\nJava_com_miipro_micdsp_NativeAudioEngine_nativeGetTelemetry(JNIEnv *env, jobject) {\n    DspTelemetry t = gEngine.getTelemetry();\n    jdouble values[10];\n    values[0] = t.inputRms;\n    values[1] = t.outputRms;\n    values[2] = t.clip ? 1.0 : 0.0;\n    values[3] = t.latencyMs;\n    values[4] = static_cast<jdouble>(t.sampleRate);\n    values[5] = static_cast<jdouble>(t.burstFrames);\n    values[6] = t.isAAudio ? 1.0 : 0.0;\n    values[7] = t.isExclusive ? 1.0 : 0.0;\n    values[8] = t.isRunning ? 1.0 : 0.0;\n    values[9] = t.usingHardwareAec ? 1.0 : 0.0;\n    jdoubleArray arr = env->NewDoubleArray(10);\n    if (arr != nullptr) {\n        env->SetDoubleArrayRegion(arr, 0, 10, values);\n    }\n    return arr;\n}\n\nJNIEXPORT jstring JNICALL\nJava_com_miipro_micdsp_NativeAudioEngine_nativeGetLastError(JNIEnv *env, jobject) {\n    std::string err = gEngine.getLastError();\n    return env->NewStringUTF(err.c_str());\n}\n\n} // extern \"C\"\n",
-    "app/src/main/java/com/miipro/micdsp/NativeAudioEngine.kt": "package com.miipro.micdsp\n\nclass NativeAudioEngine {\n    companion object {\n        init {\n            System.loadLibrary(\"miipromicdsp\")\n        }\n    }\n\n    external fun nativeStart(useHardwareAec: Boolean): Int\n    external fun nativeStop()\n    external fun nativeCheckAndRestartIfNeeded(): Boolean\n    external fun nativeSetMute(muted: Boolean)\n    external fun nativeSetMonitorOut(enabled: Boolean)\n    external fun nativeSetDemoMode(enabled: Boolean)\n    external fun nativeSetEchoParams(\n        enabled: Boolean,\n        echoMix: Float,\n        delayMs: Float,\n        feedback: Float,\n        reverbMix: Float\n    )\n    external fun nativeSetEqParams(\n        micGain: Float,\n        lowCutHz: Float,\n        bassDb: Float,\n        midDb: Float,\n        trebleDb: Float,\n        limiterEnabled: Boolean\n    )\n    external fun nativeGetTelemetry(): DoubleArray\n    external fun nativeGetLastError(): String\n}\n",
-    "app/src/main/java/com/miipro/micdsp/MainActivity.kt": "package com.miipro.micdsp\n\nimport android.Manifest\nimport android.content.Context\nimport android.content.pm.PackageManager\nimport android.content.res.ColorStateList\nimport android.graphics.Canvas\nimport android.graphics.Color\nimport android.graphics.Paint\nimport android.graphics.RectF\nimport android.graphics.Typeface\nimport android.graphics.drawable.GradientDrawable\nimport android.os.Bundle\nimport android.os.Handler\nimport android.os.Looper\nimport android.view.Gravity\nimport android.view.View\nimport android.view.ViewGroup\nimport android.view.WindowManager\nimport android.widget.Button\nimport android.widget.LinearLayout\nimport android.widget.ScrollView\nimport android.widget.SeekBar\nimport android.widget.TextView\nimport android.widget.Toast\nimport androidx.appcompat.app.AppCompatActivity\nimport androidx.appcompat.widget.SwitchCompat\nimport androidx.core.app.ActivityCompat\nimport androidx.core.content.ContextCompat\nimport kotlin.math.log10\nimport kotlin.math.max\nimport kotlin.math.min\nimport kotlin.math.roundToInt\n\nclass MainActivity : AppCompatActivity() {\n\n    private val engine = NativeAudioEngine()\n    private val handler = Handler(Looper.getMainLooper())\n    private val prefsName = \"mii_pro_native_dsp_v1\"\n    private val reqRecordAudio = 1001\n\n    // Studio palette\n    private val colBg = Color.parseColor(\"#111216\")\n    private val colCard = Color.parseColor(\"#181A20\")\n    private val colBorder = Color.parseColor(\"#2A2E39\")\n    private val colGold = Color.parseColor(\"#D4AF63\")\n    private val colGoldLight = Color.parseColor(\"#E7C986\")\n    private val colPurple = Color.parseColor(\"#9B59B6\")\n    private val colPurpleLight = Color.parseColor(\"#C997E0\")\n    private val colGreen = Color.parseColor(\"#2ECC71\")\n    private val colRed = Color.parseColor(\"#E74C3C\")\n    private val colMuted = Color.parseColor(\"#9CA3AF\")\n    private val colWhite = Color.parseColor(\"#F1F3F5\")\n    private val colDark = Color.parseColor(\"#0C0D11\")\n\n    // DSP State\n    private var isRunning = false\n    private var isDemo = false\n    private var isMuted = false\n    private var monitorOut = true\n    private var useHardwareAec = false\n\n    private var echoEnabled = false\n    private var echoMix = 0\n    private var delayMs = 220\n    private var feedback = 28\n    private var reverbMix = 0\n\n    private var micGain = 100\n    private var lowCutHz = 100\n    private var bassDb = -2\n    private var midDb = 3\n    private var trebleDb = 2\n    private var limiterEnabled = true\n    private var isSyncingUi = false\n    private var clipHoldUntil = 0L\n\n    // Dynamic Views\n    private lateinit var statusPill: TextView\n    private lateinit var engineInfoText: TextView\n    private lateinit var startBtn: Button\n    private lateinit var muteBtn: Button\n    private lateinit var demoBtn: Button\n    private lateinit var clipBadge: TextView\n    private lateinit var inDbText: TextView\n    private lateinit var outDbText: TextView\n    private lateinit var inputMeter: MeterView\n    private lateinit var outputMeter: MeterView\n    private lateinit var monitorSwitch: SwitchCompat\n    private lateinit var aecSwitch: SwitchCompat\n    private lateinit var echoSwitch: SwitchCompat\n    private lateinit var echoStateText: TextView\n    private lateinit var echoMixSeek: SeekBar\n    private lateinit var echoMixVal: TextView\n    private lateinit var delaySeek: SeekBar\n    private lateinit var delayVal: TextView\n    private lateinit var feedbackSeek: SeekBar\n    private lateinit var feedbackVal: TextView\n    private lateinit var reverbSeek: SeekBar\n    private lateinit var reverbVal: TextView\n    private lateinit var gainSeek: SeekBar\n    private lateinit var gainVal: TextView\n    private lateinit var lowCutSeek: SeekBar\n    private lateinit var lowCutVal: TextView\n    private lateinit var bassSeek: SeekBar\n    private lateinit var bassVal: TextView\n    private lateinit var midSeek: SeekBar\n    private lateinit var midVal: TextView\n    private lateinit var trebleSeek: SeekBar\n    private lateinit var trebleVal: TextView\n    private lateinit var limiterSwitch: SwitchCompat\n\n    private val pollRunnable = object : Runnable {\n        override fun run() {\n            if (isRunning) {\n                if (engine.nativeCheckAndRestartIfNeeded()) {\n                    pushAllParamsToNative()\n                    toast(\"สลับเส้นทางเสียง (AUX/หูฟัง) เรียบร้อย\")\n                }\n                val t = engine.nativeGetTelemetry()\n                if (t.size >= 10) {\n                    val inDb = rmsToDb(t[0])\n                    val outDb = rmsToDb(t[1])\n                    inputMeter.setLevel(dbToPct(inDb))\n                    outputMeter.setLevel(if (isMuted) 0f else dbToPct(outDb))\n                    inDbText.text = formatDbReadout(inDb)\n                    outDbText.text = if (isMuted) \"-inf dB\" else formatDbReadout(outDb)\n\n                    if (t[2] > 0.5 && !isMuted) {\n                        clipHoldUntil = System.currentTimeMillis() + 600L\n                    }\n                    clipBadge.visibility = if (System.currentTimeMillis() < clipHoldUntil) View.VISIBLE else View.GONE\n\n                    val api = if (t[6] > 0.5) \"AAudio\" else \"OpenSL\"\n                    val mode = if (t[7] > 0.5) \"Exclusive\" else \"Shared\"\n                    val lat = if (t[3] > 0.0) \"${t[3].roundToInt()} ms\" else \"--\"\n                    val sr = t[4].roundToInt()\n                    val burst = t[5].roundToInt()\n                    engineInfoText.text = \"$api / $mode | ${sr}Hz | burst $burst | Est. Latency ~$lat\"\n                }\n            } else {\n                inputMeter.setLevel(0f)\n                outputMeter.setLevel(0f)\n                clipBadge.visibility = View.GONE\n            }\n            handler.postDelayed(this, 50L)\n        }\n    }\n\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n        loadPrefs()\n        setContentView(buildUi())\n        syncUi()\n        pushAllParamsToNative()\n        handler.post(pollRunnable)\n    }\n\n    override fun onDestroy() {\n        handler.removeCallbacks(pollRunnable)\n        engine.nativeStop()\n        isRunning = false\n        super.onDestroy()\n    }\n\n    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).roundToInt()\n\n    private fun cardBg(bg: Int = colCard, border: Int = colBorder, radiusDp: Int = 14): GradientDrawable {\n        return GradientDrawable().apply {\n            setColor(bg)\n            setStroke(dp(1), border)\n            cornerRadius = dp(radiusDp).toFloat()\n        }\n    }\n\n    private fun btnBg(fill: Int, stroke: Int = fill, radiusDp: Int = 12): GradientDrawable {\n        return GradientDrawable().apply {\n            setColor(fill)\n            setStroke(dp(2), stroke)\n            cornerRadius = dp(radiusDp).toFloat()\n        }\n    }\n\n    private fun buildUi(): View {\n        val scroll = ScrollView(this).apply {\n            setBackgroundColor(colBg)\n            isFillViewport = true\n        }\n\n        val root = LinearLayout(this).apply {\n            orientation = LinearLayout.VERTICAL\n            setPadding(dp(14), dp(14), dp(14), dp(28))\n        }\n        scroll.addView(root)\n\n        // 1. Header Card\n        val headerCard = makeCard(colCard, colBorder).apply { root.addView(this, lpCard()) }\n        val title = TextView(this).apply {\n            text = \"Mii Pro Mic DSP (Native)\"\n            textSize = 20f\n            setTypeface(null, Typeface.BOLD)\n            setTextColor(colGold)\n        }\n        val sub = TextView(this).apply {\n            text = \"C++ Oboe / AAudio Low-Latency Console\"\n            textSize = 12f\n            setTextColor(colMuted)\n        }\n        statusPill = TextView(this).apply {\n            text = \"พร้อมใช้งาน\"\n            textSize = 12f\n            setTextColor(colWhite)\n            setPadding(dp(10), dp(4), dp(10), dp(4))\n            background = cardBg(Color.parseColor(\"#222630\"), colBorder, 20)\n            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)\n        }\n        engineInfoText = TextView(this).apply {\n            text = \"Engine: idle (กดเปิดไมค์เพื่อตรวจ AAudio / Latency)\"\n            textSize = 11f\n            setTextColor(colGoldLight)\n            typeface = Typeface.MONOSPACE\n            setPadding(0, dp(6), 0, 0)\n        }\n        headerCard.addView(title)\n        headerCard.addView(sub)\n        headerCard.addView(statusPill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })\n        headerCard.addView(engineInfoText)\n\n        // 2. Notice Card\n        val notice = makeCard(Color.parseColor(\"#1E1B14\"), Color.parseColor(\"#6E5A31\")).apply { root.addView(this, lpCard()) }\n        notice.addView(TextView(this).apply {\n            text = \"• ใช้กับไมค์มือถือ / USB ไมค์ ต่อสาย AUX หรือหูฟัง (ความหน่วงต่ำสุด)\\n• ไม่สามารถสั่งปิด Echo ของไมค์ลอย UHF 631.8 MHz เดิมของ Mii Pro ได้\\n• ลดเสียงลำโพงลงก่อนเริ่มเปิดเพื่อป้องกันไมค์หอนครับ\"\n            textSize = 12f\n            setTextColor(Color.parseColor(\"#F3DFB0\"))\n        })\n\n        // 3. Main Buttons Card\n        val ctrlCard = makeCard(colCard, colBorder).apply { root.addView(this, lpCard()) }\n        startBtn = Button(this).apply {\n            textSize = 15f\n            setTypeface(null, Typeface.BOLD)\n            isAllCaps = false\n            setPadding(dp(12), dp(14), dp(12), dp(14))\n            setOnClickListener { onStartStopClicked() }\n        }\n        muteBtn = Button(this).apply {\n            textSize = 15f\n            setTypeface(null, Typeface.BOLD)\n            isAllCaps = false\n            setPadding(dp(12), dp(14), dp(12), dp(14))\n            setOnClickListener {\n                isMuted = !isMuted\n                engine.nativeSetMute(isMuted)\n                syncUi()\n                toast(if (isMuted) \"MUTE ตัดเสียง + ล้างหาง Echo แล้ว\" else \"เปิดเสียงไมค์แล้ว\")\n            }\n        }\n        demoBtn = Button(this).apply {\n            textSize = 13f\n            setTypeface(null, Typeface.BOLD)\n            isAllCaps = false\n            background = btnBg(Color.parseColor(\"#2A2233\"), colPurple, 10)\n            setTextColor(colPurpleLight)\n            setOnClickListener { onToggleDemo() }\n        }\n        ctrlCard.addView(startBtn, lpMatch(bottomMarginDp = 8))\n        ctrlCard.addView(muteBtn, lpMatch(bottomMarginDp = 8))\n        ctrlCard.addView(demoBtn, lpMatch(bottomMarginDp = 10))\n\n        monitorSwitch = addSwitchRow(ctrlCard, \"ส่งเสียงออกลำโพง / AUX (Monitor Out)\", colGreen) { checked ->\n            monitorOut = checked\n            engine.nativeSetMonitorOut(checked)\n            savePrefs()\n            syncUi()\n        }\n        aecSwitch = addSwitchRow(ctrlCard, \"ตัดก้องฮาร์ดแวร์ (AEC - อาจหน่วงเพิ่ม)\", colGold) { checked ->\n            useHardwareAec = checked\n            savePrefs()\n            if (isRunning && !isDemo) {\n                startEngineInternal(demo = false)\n                toast(\"รีสตาร์ทเอนจินเพื่อสลับโหมด AEC\")\n            }\n        }\n\n        // 4. Signal Meters\n        val meterCard = makeCard(colCard, colBorder).apply { root.addView(this, lpCard()) }\n        val meterTitleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }\n        meterTitleRow.addView(TextView(this).apply {\n            text = \"ระดับสัญญาณสด (INPUT / OUTPUT)\"\n            textSize = 13f\n            setTypeface(null, Typeface.BOLD)\n            setTextColor(colWhite)\n        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))\n        clipBadge = TextView(this).apply {\n            text = \"CLIP!\"\n            textSize = 11f\n            setTextColor(Color.WHITE)\n            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)\n            setPadding(dp(8), dp(2), dp(8), dp(2))\n            background = btnBg(colRed, colRed, 6)\n            visibility = View.GONE\n        }\n        meterTitleRow.addView(clipBadge)\n        meterCard.addView(meterTitleRow, lpMatch(bottomMarginDp = 8))\n\n        val inRes = addMeterRow(meterCard, \"INPUT\")\n        inDbText = inRes.first\n        inputMeter = inRes.second\n        val outRes = addMeterRow(meterCard, \"OUTPUT\")\n        outDbText = outRes.first\n        outputMeter = outRes.second\n\n        // 5. Presets\n        val presetCard = makeCard(colCard, colBorder).apply { root.addView(this, lpCard()) }\n        presetCard.addView(TextView(this).apply {\n            text = \"พรีเซ็ตเสียงกดทีเดียวจบ\"\n            textSize = 14f\n            setTypeface(null, Typeface.BOLD)\n            setTextColor(colGold)\n        }, lpMatch(bottomMarginDp = 8))\n        val pRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }\n        val pRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }\n        pRow1.addView(makePresetBtn(\"พูดชัด ไร้ Echo\") { applyPreset(false, 0, 220, 25, 0, 100, -2, 3, 2, true, \"พูดชัด ไร้ Echo\") }, lpHalf(rightDp = 4))\n        pRow1.addView(makePresetBtn(\"คาราโอเกะ นุ่มๆ\") { applyPreset(true, 22, 220, 28, 15, 80, 1, 1, 2, true, \"คาราโอเกะ นุ่มๆ\") }, lpHalf(leftDp = 4))\n        pRow2.addView(makePresetBtn(\"ลดบวม / ลดหอน\") { applyPreset(false, 0, 180, 20, 0, 160, -6, 1, -3, true, \"ลดบวม / ลดหอน\") }, lpHalf(rightDp = 4))\n        pRow2.addView(makePresetBtn(\"เสียงทุ้ม พอดแคสต์\") { applyPreset(false, 0, 180, 20, 0, 70, 4, -1, 1, true, \"เสียงทุ้ม พอดแคสต์\") }, lpHalf(leftDp = 4))\n        presetCard.addView(pRow1, lpMatch(bottomMarginDp = 8))\n        presetCard.addView(pRow2)\n\n        // 6. Echo & Reverb Card\n        val fxCard = makeCard(colCard, Color.parseColor(\"#6E4483\")).apply { root.addView(this, lpCard()) }\n        val fxHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }\n        fxHead.addView(TextView(this).apply {\n            text = \"เสียงก้อง (Echo & Reverb)\"\n            textSize = 15f\n            setTypeface(null, Typeface.BOLD)\n            setTextColor(colPurpleLight)\n        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))\n        echoStateText = TextView(this).apply {\n            textSize = 12f\n            typeface = Typeface.MONOSPACE\n            setPadding(0, 0, dp(8), 0)\n        }\n        echoSwitch = makeStyledSwitch(colPurple) { checked ->\n            if (isSyncingUi) return@makeStyledSwitch\n            echoEnabled = checked\n            if (echoEnabled && echoMix == 0 && reverbMix == 0) echoMix = 22\n            pushEchoParams()\n            savePrefs()\n            syncUi()\n            toast(if (echoEnabled) \"เปิด Echo & Reverb\" else \"ตัด Echo & Reverb ออกแล้ว\")\n        }\n        fxHead.addView(echoStateText)\n        fxHead.addView(echoSwitch)\n        fxCard.addView(fxHead, lpMatch(bottomMarginDp = 8))\n\n        val em = addSliderRow(fxCard, \"Echo Mix\", 0, 100, colPurple) { v ->\n            echoMix = v\n            if (v > 0 && !echoEnabled) echoEnabled = true\n            pushEchoParams(); savePrefs(); syncUi()\n        }\n        echoMixVal = em.first; echoMixSeek = em.second\n\n        val dt = addSliderRow(fxCard, \"Delay Time (60-600 ms)\", 0, 540, colPurple) { v ->\n            delayMs = 60 + v\n            pushEchoParams(); savePrefs(); syncUi()\n        }\n        delayVal = dt.first; delaySeek = dt.second\n\n        val fb = addSliderRow(fxCard, \"Feedback (สูงสุด 70%)\", 0, 70, colPurple) { v ->\n            feedback = v\n            pushEchoParams(); savePrefs(); syncUi()\n        }\n        feedbackVal = fb.first; feedbackSeek = fb.second\n\n        val rv = addSliderRow(fxCard, \"Reverb (ความก้องห้อง)\", 0, 60, colPurple) { v ->\n            reverbMix = v\n            if (v > 0 && !echoEnabled) echoEnabled = true\n            pushEchoParams(); savePrefs(); syncUi()\n        }\n        reverbVal = rv.first; reverbSeek = rv.second\n\n        // 7. EQ & Gain Card\n        val eqCard = makeCard(colCard, colBorder).apply { root.addView(this, lpCard()) }\n        val eqHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }\n        eqHead.addView(TextView(this).apply {\n            text = \"โทนเสียง EQ & Gain\"\n            textSize = 15f\n            setTypeface(null, Typeface.BOLD)\n            setTextColor(colGold)\n        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))\n        eqHead.addView(Button(this).apply {\n            text = \"รีเซ็ต EQ\"\n            textSize = 11f\n            isAllCaps = false\n            setTextColor(colGoldLight)\n            background = btnBg(Color.parseColor(\"#222630\"), colBorder, 8)\n            setPadding(dp(10), dp(4), dp(10), dp(4))\n            setOnClickListener {\n                micGain = 100; lowCutHz = 20; bassDb = 0; midDb = 0; trebleDb = 0\n                pushEqParams(); savePrefs(); syncUi()\n                toast(\"รีเซ็ต EQ แล้ว\")\n            }\n        })\n        eqCard.addView(eqHead, lpMatch(bottomMarginDp = 8))\n\n        val mg = addSliderRow(eqCard, \"ความดังไมค์ (Mic Gain)\", 0, 250, colGold) { v ->\n            micGain = v; pushEqParams(); savePrefs(); syncUi()\n        }\n        gainVal = mg.first; gainSeek = mg.second\n\n        val lc = addSliderRow(eqCard, \"Low-Cut (ตัดเสียงลม/ฮัม)\", 0, 230, colGold) { v ->\n            lowCutHz = 20 + v; pushEqParams(); savePrefs(); syncUi()\n        }\n        lowCutVal = lc.first; lowCutSeek = lc.second\n\n        val b = addSliderRow(eqCard, \"Bass (200 Hz)\", 0, 24, colGold) { v ->\n            bassDb = v - 12; pushEqParams(); savePrefs(); syncUi()\n        }\n        bassVal = b.first; bassSeek = b.second\n\n        val m = addSliderRow(eqCard, \"Mid (1.2 kHz)\", 0, 24, colGold) { v ->\n            midDb = v - 12; pushEqParams(); savePrefs(); syncUi()\n        }\n        midVal = m.first; midSeek = m.second\n\n        val tr = addSliderRow(eqCard, \"Treble (4 kHz)\", 0, 24, colGold) { v ->\n            trebleDb = v - 12; pushEqParams(); savePrefs(); syncUi()\n        }\n        trebleVal = tr.first; trebleSeek = tr.second\n\n        limiterSwitch = addSwitchRow(eqCard, \"กันเสียงแตก (Soft Limiter)\", colGreen) { checked ->\n            limiterEnabled = checked; pushEqParams(); savePrefs()\n        }\n\n        return scroll\n    }\n\n    private fun onStartStopClicked() {\n        if (isRunning) {\n            stopEngine()\n        } else {\n            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {\n                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), reqRecordAudio)\n                return\n            }\n            startEngineInternal(demo = false)\n        }\n    }\n\n    private fun onToggleDemo() {\n        if (isRunning && isDemo) {\n            stopEngine()\n            return\n        }\n        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {\n            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), reqRecordAudio)\n            toast(\"กรุณาอนุญาตไมโครโฟนก่อน (ใช้ร่วมกับเอนจิน Oboe)\")\n            return\n        }\n        if (isMuted) {\n            isMuted = false\n            engine.nativeSetMute(false)\n        }\n        if (isRunning) {\n            isDemo = true\n            engine.nativeSetDemoMode(true)\n            syncUi()\n            toast(\"เปิดเสียงจำลอง (C4->E4) แล้ว\")\n        } else {\n            startEngineInternal(demo = true)\n        }\n    }\n\n    private fun startEngineInternal(demo: Boolean) {\n        pushAllParamsToNative()\n        val res = engine.nativeStart(useHardwareAec)\n        if (res == 0) {\n            isRunning = true\n            isDemo = demo\n            engine.nativeSetDemoMode(demo)\n            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)\n            toast(if (demo) \"เปิดโหมดเสียงจำลองแล้ว\" else \"เปิดไมค์สด Low-Latency แล้ว\")\n        } else {\n            isRunning = false\n            isDemo = false\n            val err = engine.nativeGetLastError()\n            engineInfoText.text = \"Error ($res): $err\"\n            toast(\"เปิดระบบเสียงไม่สำเร็จ ($res)\")\n        }\n        syncUi()\n    }\n\n    private fun stopEngine() {\n        engine.nativeSetDemoMode(false)\n        engine.nativeStop()\n        isRunning = false\n        isDemo = false\n        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)\n        engineInfoText.text = \"Engine: stopped\"\n        syncUi()\n    }\n\n    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {\n        super.onRequestPermissionsResult(requestCode, permissions, grantResults)\n        if (requestCode == reqRecordAudio) {\n            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {\n                startEngineInternal(demo = false)\n            } else {\n                toast(\"ต้องอนุญาตสิทธิ์ไมโครโฟนเพื่อใช้งานแอป\")\n            }\n        }\n    }\n\n    private fun applyPreset(\n        echoOn: Boolean, em: Int, dt: Int, fb: Int, rv: Int,\n        lc: Int, bass: Int, mid: Int, treble: Int, lim: Boolean, label: String\n    ) {\n        echoEnabled = echoOn; echoMix = em; delayMs = dt; feedback = fb; reverbMix = rv\n        lowCutHz = lc; bassDb = bass; midDb = mid; trebleDb = treble; limiterEnabled = lim\n        pushAllParamsToNative(); savePrefs(); syncUi()\n        toast(\"ใช้พรีเซ็ต: $label\")\n    }\n\n    private fun pushEchoParams() {\n        engine.nativeSetEchoParams(echoEnabled, echoMix / 100f, delayMs.toFloat(), feedback / 100f, reverbMix / 100f)\n    }\n\n    private fun pushEqParams() {\n        engine.nativeSetEqParams(micGain / 100f, lowCutHz.toFloat(), bassDb.toFloat(), midDb.toFloat(), trebleDb.toFloat(), limiterEnabled)\n    }\n\n    private fun pushAllParamsToNative() {\n        engine.nativeSetMute(isMuted)\n        engine.nativeSetMonitorOut(monitorOut)\n        engine.nativeSetDemoMode(isDemo)\n        pushEchoParams()\n        pushEqParams()\n    }\n\n    private fun syncUi() {\n        isSyncingUi = true\n        if (isRunning && isDemo) {\n            startBtn.text = \"หยุดทดสอบ (Stop Demo)\"\n            startBtn.background = btnBg(colGold, colGold)\n            startBtn.setTextColor(colBg)\n            demoBtn.text = \"หยุดเสียงจำลอง\"\n            statusPill.text = if (isMuted) \"MUTE (DEMO)\" else \"DEMO LIVE\"\n            statusPill.setTextColor(if (isMuted) colRed else colPurpleLight)\n        } else if (isRunning) {\n            startBtn.text = \"ปิดไมค์ (Stop Mic)\"\n            startBtn.background = btnBg(colGold, colGold)\n            startBtn.setTextColor(colBg)\n            demoBtn.text = \"สลับเป็นเสียงจำลอง (Demo)\"\n            statusPill.text = if (isMuted) \"MUTE อยู่\" else if (monitorOut) \"LIVE (AAudio)\" else \"LIVE (ปิดลำโพง)\"\n            statusPill.setTextColor(if (isMuted) colRed else colGreen)\n        } else {\n            startBtn.text = \"เปิดไมค์สด Low-Latency (Start)\"\n            startBtn.background = btnBg(colGreen, colGreen)\n            startBtn.setTextColor(Color.parseColor(\"#0B1911\"))\n            demoBtn.text = \"ทดสอบเสียงจำลอง (Demo)\"\n            statusPill.text = if (isMuted) \"MUTE (ปิดไมค์อยู่)\" else \"พร้อมใช้งาน\"\n            statusPill.setTextColor(if (isMuted) colRed else colWhite)\n        }\n\n        if (isMuted) {\n            muteBtn.text = \"ยกเลิก MUTE (เปิดเสียงไมค์)\"\n            muteBtn.background = btnBg(colRed, colRed)\n            muteBtn.setTextColor(Color.WHITE)\n        } else {\n            muteBtn.text = \"MUTE ไมค์ (ตัดเสียงฉุกเฉิน)\"\n            muteBtn.background = btnBg(Color.parseColor(\"#2A1D1F\"), colRed)\n            muteBtn.setTextColor(colRed)\n        }\n\n        monitorSwitch.isChecked = monitorOut\n        aecSwitch.isChecked = useHardwareAec\n        echoSwitch.isChecked = echoEnabled\n        echoStateText.text = if (echoEnabled) \"ON\" else \"OFF\"\n        echoStateText.setTextColor(if (echoEnabled) colPurpleLight else colMuted)\n\n        echoMixSeek.progress = echoMix\n        echoMixVal.text = \"${echoMix}%\"\n        delaySeek.progress = (delayMs - 60).coerceIn(0, 540)\n        delayVal.text = \"${delayMs} ms\"\n        feedbackSeek.progress = feedback\n        feedbackVal.text = \"${feedback}%\"\n        reverbSeek.progress = reverbMix\n        reverbVal.text = \"${reverbMix}%\"\n\n        gainSeek.progress = micGain\n        gainVal.text = \"${micGain}%\"\n        lowCutSeek.progress = (lowCutHz - 20).coerceIn(0, 230)\n        lowCutVal.text = if (lowCutHz <= 20) \"ปิด (20 Hz)\" else \"${lowCutHz} Hz\"\n        bassSeek.progress = (bassDb + 12).coerceIn(0, 24)\n        bassVal.text = fmtDb(bassDb)\n        midSeek.progress = (midDb + 12).coerceIn(0, 24)\n        midVal.text = fmtDb(midDb)\n        trebleSeek.progress = (trebleDb + 12).coerceIn(0, 24)\n        trebleVal.text = fmtDb(trebleDb)\n        limiterSwitch.isChecked = limiterEnabled\n        isSyncingUi = false\n    }\n\n    private fun fmtDb(v: Int): String = if (v > 0) \"+$v dB\" else \"$v dB\"\n    private fun rmsToDb(rms: Double): Double = if (rms > 0.0001) 20.0 * log10(rms) else -100.0\n    private fun dbToPct(db: Double): Float = min(1f, max(0f, ((db + 60.0) / 60.0).toFloat()))\n    private fun formatDbReadout(db: Double): String = if (db <= -60.0) \"-inf dB\" else String.format(\"%.1f dB\", db)\n    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()\n\n    private fun savePrefs() {\n        getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit().apply {\n            putBoolean(\"monitorOut\", monitorOut)\n            putBoolean(\"useHardwareAec\", useHardwareAec)\n            putBoolean(\"echoEnabled\", echoEnabled)\n            putInt(\"echoMix\", echoMix)\n            putInt(\"delayMs\", delayMs)\n            putInt(\"feedback\", feedback)\n            putInt(\"reverbMix\", reverbMix)\n            putInt(\"micGain\", micGain)\n            putInt(\"lowCutHz\", lowCutHz)\n            putInt(\"bassDb\", bassDb)\n            putInt(\"midDb\", midDb)\n            putInt(\"trebleDb\", trebleDb)\n            putBoolean(\"limiterEnabled\", limiterEnabled)\n            apply()\n        }\n    }\n\n    private fun loadPrefs() {\n        val p = getSharedPreferences(prefsName, Context.MODE_PRIVATE)\n        monitorOut = p.getBoolean(\"monitorOut\", true)\n        useHardwareAec = p.getBoolean(\"useHardwareAec\", false)\n        echoEnabled = p.getBoolean(\"echoEnabled\", false)\n        echoMix = p.getInt(\"echoMix\", 0).coerceIn(0, 100)\n        delayMs = p.getInt(\"delayMs\", 220).coerceIn(60, 600)\n        feedback = p.getInt(\"feedback\", 28).coerceIn(0, 70)\n        reverbMix = p.getInt(\"reverbMix\", 0).coerceIn(0, 60)\n        micGain = p.getInt(\"micGain\", 100).coerceIn(0, 250)\n        lowCutHz = p.getInt(\"lowCutHz\", 100).coerceIn(20, 250)\n        bassDb = p.getInt(\"bassDb\", -2).coerceIn(-12, 12)\n        midDb = p.getInt(\"midDb\", 3).coerceIn(-12, 12)\n        trebleDb = p.getInt(\"trebleDb\", 2).coerceIn(-12, 12)\n        limiterEnabled = p.getBoolean(\"limiterEnabled\", true)\n    }\n\n    // --- Small UI Builders ---\n    private fun makeCard(bg: Int, border: Int): LinearLayout {\n        return LinearLayout(this).apply {\n            orientation = LinearLayout.VERTICAL\n            background = cardBg(bg, border, 14)\n            setPadding(dp(14), dp(14), dp(14), dp(14))\n        }\n    }\n\n    private fun lpCard() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {\n        bottomMargin = dp(12)\n    }\n\n    private fun lpMatch(bottomMarginDp: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {\n        bottomMargin = dp(bottomMarginDp)\n    }\n\n    private fun lpHalf(leftDp: Int = 0, rightDp: Int = 0) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {\n        leftMargin = dp(leftDp)\n        rightMargin = dp(rightDp)\n    }\n\n    private fun makePresetBtn(label: String, onClick: () -> Unit): Button {\n        return Button(this).apply {\n            text = label\n            textSize = 12f\n            isAllCaps = false\n            setTextColor(colWhite)\n            background = btnBg(colDark, colBorder, 10)\n            setPadding(dp(8), dp(10), dp(8), dp(10))\n            setOnClickListener { onClick() }\n        }\n    }\n\n    private fun makeStyledSwitch(activeColor: Int, onToggle: (Boolean) -> Unit): SwitchCompat {\n        return SwitchCompat(this).apply {\n            val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf(-android.R.attr.state_checked))\n            thumbTintList = ColorStateList(states, intArrayOf(Color.WHITE, Color.LTGRAY))\n            trackTintList = ColorStateList(states, intArrayOf(activeColor, Color.parseColor(\"#2A2E39\")))\n            setOnCheckedChangeListener { _, checked ->\n                if (!isSyncingUi) onToggle(checked)\n            }\n        }\n    }\n\n    private fun addSwitchRow(parent: LinearLayout, label: String, activeColor: Int, onToggle: (Boolean) -> Unit): SwitchCompat {\n        val row = LinearLayout(this).apply {\n            orientation = LinearLayout.HORIZONTAL\n            gravity = Gravity.CENTER_VERTICAL\n            background = cardBg(colDark, colBorder, 10)\n            setPadding(dp(12), dp(8), dp(12), dp(8))\n        }\n        row.addView(TextView(this).apply {\n            text = label\n            textSize = 12.5f\n            setTextColor(colWhite)\n        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))\n        val sw = makeStyledSwitch(activeColor, onToggle)\n        row.addView(sw)\n        parent.addView(row, lpMatch(bottomMarginDp = 8))\n        return sw\n    }\n\n    private fun addMeterRow(parent: LinearLayout, label: String): Pair<TextView, MeterView> {\n        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }\n        top.addView(TextView(this).apply {\n            text = label\n            textSize = 11f\n            typeface = Typeface.MONOSPACE\n            setTextColor(colMuted)\n        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))\n        val dbView = TextView(this).apply {\n            text = \"-inf dB\"\n            textSize = 11f\n            typeface = Typeface.MONOSPACE\n            setTextColor(colGoldLight)\n        }\n        top.addView(dbView)\n        parent.addView(top)\n        val meter = MeterView(this)\n        parent.addView(meter, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(12)).apply {\n            topMargin = dp(3)\n            bottomMargin = dp(8)\n        })\n        return Pair(dbView, meter)\n    }\n\n    private fun addSliderRow(parent: LinearLayout, title: String, minVal: Int, maxVal: Int, tint: Int, onChange: (Int) -> Unit): Pair<TextView, SeekBar> {\n        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }\n        top.addView(TextView(this).apply {\n            text = title\n            textSize = 13f\n            setTextColor(colWhite)\n        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))\n        val valView = TextView(this).apply {\n            textSize = 12.5f\n            typeface = Typeface.MONOSPACE\n            setTypeface(typeface, Typeface.BOLD)\n            setTextColor(tint)\n        }\n        top.addView(valView)\n        parent.addView(top)\n        val seek = SeekBar(this).apply {\n            max = maxVal - minVal\n            progressTintList = ColorStateList.valueOf(tint)\n            thumbTintList = ColorStateList.valueOf(tint)\n            progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor(\"#2A2E39\"))\n            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {\n                override fun onProgressChanged(s: SeekBar?, progress: Int, fromUser: Boolean) {\n                    if (fromUser && !isSyncingUi) onChange(progress + minVal)\n                }\n                override fun onStartTrackingTouch(s: SeekBar?) {}\n                override fun onStopTrackingTouch(s: SeekBar?) {}\n            })\n        }\n        parent.addView(seek, lpMatch(bottomMarginDp = 10))\n        return Pair(valView, seek)\n    }\n\n    private class MeterView(context: Context) : View(context) {\n        private var level = 0f\n        private val bgPaint = Paint().apply { color = Color.parseColor(\"#0C0D11\"); isAntiAlias = true }\n        private val barPaint = Paint().apply { color = Color.parseColor(\"#2ECC71\"); isAntiAlias = true }\n        private val borderPaint = Paint().apply {\n            color = Color.parseColor(\"#2A2E39\")\n            style = Paint.Style.STROKE\n            strokeWidth = 2f\n            isAntiAlias = true\n        }\n        private val rect = RectF()\n        private val fillRect = RectF()\n\n        fun setLevel(pct: Float) {\n            level = pct.coerceIn(0f, 1f)\n            invalidate()\n        }\n\n        override fun onDraw(canvas: Canvas) {\n            super.onDraw(canvas)\n            val w = width.toFloat()\n            val h = height.toFloat()\n            val r = h * 0.5f\n            rect.set(1f, 1f, w - 1f, h - 1f)\n            canvas.drawRoundRect(rect, r, r, bgPaint)\n            if (level > 0.005f) {\n                barPaint.color = when {\n                    level > 0.85f -> Color.parseColor(\"#E74C3C\")\n                    level > 0.65f -> Color.parseColor(\"#F39C12\")\n                    else -> Color.parseColor(\"#2ECC71\")\n                }\n                fillRect.set(2f, 2f, max(6f, (w - 2f) * level), h - 2f)\n                canvas.drawRoundRect(fillRect, r, r, barPaint)\n            }\n            canvas.drawRoundRect(rect, r, r, borderPaint)\n        }\n    }\n}\n",
-    "README.md": "# Mii Pro Mic DSP (Native Android - Kotlin + C++ Oboe)\n\nแอปปรับเสียงไมค์มือถือแบบความหน่วงต่ำ (AAudio / Oboe) สำหรับต่อสาย AUX เข้าลำโพง Mii Pro หรือหูฟังมีสาย\n\n## วิธีสร้างไฟล์ `.apk` ฟรีบน GitHub Actions\n1. อัปโหลดไฟล์ทั้งหมดขึ้น GitHub Repository (หรือใช้โหมด 2 ไฟล์: `create_project.py` + `.github/workflows/build-apk.yml`)\n2. เปิดแท็บ **Actions** บน GitHub แล้วรอ Workflow `Build Mii Pro Mic DSP APK` ทำงานเสร็จ\n3. ดาวน์โหลดไฟล์จากหัวข้อ **Artifacts -> MiiProMicDSP-debug-apk** แล้วแตก `.zip` เพื่อติดตั้ง `.apk`\n\n## ข้อจำกัด\n- ปรับและ Mute เฉพาะไมค์มือถือ/USB ไมค์ที่วิ่งผ่านแอปเท่านั้น ไม่สามารถคุมไมค์ลอย UHF 631.8 MHz เดิมของลำโพงได้\n- ต่อผ่านสาย AUX / หูฟังมีสายจะได้ดีเลย์ต่ำที่สุด (Bluetooth ยังดีเลย์ตามปกติ)\n",
+Generates a complete, self-contained Android Gradle project directly in the
+current working directory, including:
+  - Low-latency full-duplex Oboe (AAudio) engine in C++17
+  - Anti-Feedback DSP:
+      * Hilbert IIR SSB Frequency Shifter (+5 Hz, 4-stage double precision)
+      * Hysteresis Noise Gate (-60 to -15 dB, cuts buildup during pauses)
+      * High-Cut Low-Pass Filter (3 to 16 kHz, tames shrill feedback rings)
+      * Preset: "กันหอนระยะใกล้ 1 ม. (แนะนำสายสั้น)"
+  - Instant-cut Emergency MUTE & Echo/Reverb tail flush
+  - 3-Band EQ (Bass/Mid/Treble), Low-Cut, Soft Limiter, Echo, Schroeder Reverb
+  - Vocal-range Demo Mode (C4 -> E4) & Real-time Hardware Telemetry
+  - Clean Studio Dark-Gold UI built programmatically in Kotlin (AppCompat)
+"""
+
+from pathlib import Path
+import sys
+
+
+# Dictionary mapping relative output file paths to complete file contents
+PROJECT_FILES = {
+    # -------------------------------------------------------------------------
+    # 1. Gradle Root Configuration
+    # -------------------------------------------------------------------------
+    "settings.gradle.kts": r"""pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
 }
 
-def main():
-    for rel_path, content in FILES.items():
-        parent = os.path.dirname(rel_path)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        with open(rel_path, "w", encoding="utf-8", newline="\n") as fp:
-            fp.write(content)
-        print("Created:", rel_path)
-    print("Done! Generated", len(FILES), "files.")
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "MiiProMicDSP"
+include(":app")
+""",
+
+    "build.gradle.kts": r"""plugins {
+    id("com.android.application") version "8.7.3" apply false
+    id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+}
+""",
+
+    "gradle.properties": r"""org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+android.useAndroidX=true
+kotlin.code.style=official
+android.nonTransitiveRClass=true
+""",
+
+    # -------------------------------------------------------------------------
+    # 2. App Module Gradle Build Script (Prefab Oboe 1.9.3 + CMake C++17)
+    # -------------------------------------------------------------------------
+    "app/build.gradle.kts": r"""plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.miipro.micdsp"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.miipro.micdsp"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = 2
+        versionName = "2.0.0"
+
+        ndk {
+            // Focus on real Android phone ABIs to keep APK fast and compact
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+
+        externalNativeBuild {
+            cmake {
+                // Oboe Prefab AAR requires shared C++ standard library
+                arguments("-DANDROID_STL=c++_shared")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+        }
+        debug {
+            isDebuggable = true
+        }
+    }
+
+    buildFeatures {
+        prefab = true
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    packaging {
+        jniLibs {
+            pickFirsts += setOf("**/libc++_shared.so")
+        }
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("com.google.oboe:oboe:1.9.3")
+}
+""",
+
+    # -------------------------------------------------------------------------
+    # 3. Android Manifest & Resources
+    # -------------------------------------------------------------------------
+    "app/src/main/AndroidManifest.xml": r"""<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
+
+    <application
+        android:allowBackup="true"
+        android:icon="@drawable/ic_mic_app"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.MiiProMicDSP">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+    </application>
+</manifest>
+""",
+
+    "app/src/main/res/values/strings.xml": r"""<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mii Pro Mic DSP</string>
+</resources>
+""",
+
+    "app/src/main/res/values/colors.xml": r"""<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="studio_bg">#111216</color>
+    <color name="studio_card">#181A20</color>
+    <color name="studio_gold">#D4AF63</color>
+</resources>
+""",
+
+    "app/src/main/res/values/themes.xml": r"""<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MiiProMicDSP" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/studio_bg</item>
+        <item name="android:statusBarColor">@color/studio_bg</item>
+        <item name="android:navigationBarColor">@color/studio_bg</item>
+        <item name="colorAccent">@color/studio_gold</item>
+    </style>
+</resources>
+""",
+
+    "app/src/main/res/drawable/ic_mic_app.xml": r"""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Dark studio circular badge background -->
+    <path
+        android:fillColor="#181A20"
+        android:pathData="M54,4a50,50 0 1,0 0,100a50,50 0 1,0 0,-100z" />
+    <!-- Gold rim ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#D4AF63"
+        android:strokeWidth="4"
+        android:pathData="M54,10a44,44 0 1,0 0,88a44,44 0 1,0 0,-88z" />
+    <!-- Microphone capsule -->
+    <path
+        android:fillColor="#D4AF63"
+        android:pathData="M54,24c-6.08,0 -11,4.92 -11,11v19c0,6.08 4.92,11 11,11s11,-4.92 11,-11V35c0,-6.08 -4.92,-11 -11,-11z" />
+    <!-- Microphone cradle & stand -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E7C986"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M34,53c0,11.05 8.95,20 20,20s20,-8.95 20,-20M54,73v11M42,84h24" />
+</vector>
+""",
+
+    # -------------------------------------------------------------------------
+    # 4. C++ Native Build & Oboe Real-Time DSP Engine
+    # -------------------------------------------------------------------------
+    "app/src/main/cpp/CMakeLists.txt": r"""cmake_minimum_required(VERSION 3.22.1)
+project("miipromicdsp" LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(oboe REQUIRED CONFIG)
+
+add_library(miipromicdsp SHARED
+    OboeDspEngine.cpp
+    native-lib.cpp
+)
+
+target_compile_options(miipromicdsp PRIVATE
+    -O3
+    -Wall
+    -Wextra
+    -Wno-unused-parameter
+)
+
+target_link_libraries(miipromicdsp
+    oboe::oboe
+    log
+)
+""",
+
+    "app/src/main/cpp/OboeDspEngine.h": r"""#pragma once
+
+#include <oboe/Oboe.h>
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <vector>
+
+/**
+ * Snapshot of audio hardware and DSP diagnostics polled from Kotlin UI.
+ */
+struct DspTelemetry {
+    bool running = false;
+    bool isAAudio = false;
+    bool isExclusive = false;
+    int32_t sampleRate = 48000;
+    int32_t framesPerBurst = 0;
+    double estLatencyMs = 0.0;
+    int32_t xRunCount = 0;
+    float inputRms = 0.0f;
+    float outputRms = 0.0f;
+    bool clipped = false;
+    bool gateOpen = true;
+    bool needsRestart = false;
+};
+
+/**
+ * Lock-free real-time full-duplex audio DSP engine built on Google Oboe.
+ * Processing chain:
+ *   Input/Demo -> Mic Gain -> Low-Cut -> Noise Gate -> 3-Band EQ -> High-Cut
+ *              -> Parallel (Dry + Feedback Echo + Schroeder Reverb)
+ *              -> Mute Gate -> +5 Hz Hilbert Frequency Shifter -> Soft Limiter
+ */
+class OboeDspEngine final : public oboe::AudioStreamDataCallback,
+                            public oboe::AudioStreamErrorCallback {
+public:
+    OboeDspEngine() = default;
+    ~OboeDspEngine() override;
+
+    // Non-copyable hardware engine
+    OboeDspEngine(const OboeDspEngine &) = delete;
+    OboeDspEngine &operator=(const OboeDspEngine &) = delete;
+
+    bool start(bool demoMode, bool hwAec);
+    void stop();
+    void clearRestartFlag();
+
+    void setMute(bool muted);
+    void setMonitorOut(bool enabled);
+    void setDemoMode(bool enabled);
+    void setEchoParams(bool enabled, float echoMix, float delayMs, float feedback, float reverbMix);
+    void setEqParams(float micGain, float lowCutHz, float bassDb, float midDb, float trebleDb, bool limiterEnabled);
+    void setAntiFeedbackParams(bool freqShiftEnabled, bool gateEnabled, float gateThresholdDb, float highCutHz);
+
+    DspTelemetry getTelemetry() const;
+
+    // oboe::AudioStreamDataCallback
+    oboe::DataCallbackResult onAudioReady(
+        oboe::AudioStream *stream,
+        void *audioData,
+        int32_t numFrames
+    ) override;
+
+    // oboe::AudioStreamErrorCallback
+    void onErrorAfterClose(oboe::AudioStream *stream, oboe::Result error) override;
+
+private:
+    // Standard Direct Form II Transposed biquad filter with denormal clamping
+    struct Biquad {
+        float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f;
+        float a1 = 0.0f, a2 = 0.0f;
+        float z1 = 0.0f, z2 = 0.0f;
+
+        inline float process(float x) {
+            float y = b0 * x + z1;
+            z1 = b1 * x - a1 * y + z2;
+            z2 = b2 * x - a2 * y;
+            if (z1 > -1e-12f && z1 < 1e-12f) z1 = 0.0f;
+            if (z2 > -1e-12f && z2 < 1e-12f) z2 = 0.0f;
+            return y;
+        }
+
+        inline void reset() {
+            z1 = 0.0f;
+            z2 = 0.0f;
+        }
+    };
+
+    // Low-pass damped Schroeder comb filter
+    struct CombFilter {
+        std::vector<float> buf;
+        size_t idx = 0;
+        float lpState = 0.0f;
+        float feedback = 0.78f;
+        float damp = 0.25f;
+
+        void init(size_t size, float fb, float d) {
+            buf.assign(std::max<size_t>(1, size), 0.0f);
+            idx = 0;
+            lpState = 0.0f;
+            feedback = fb;
+            damp = d;
+        }
+
+        void clear() {
+            std::fill(buf.begin(), buf.end(), 0.0f);
+            idx = 0;
+            lpState = 0.0f;
+        }
+
+        inline float process(float x) {
+            if (buf.empty()) return 0.0f;
+            float delayed = buf[idx];
+            lpState = delayed * (1.0f - damp) + lpState * damp;
+            if (lpState > -1e-12f && lpState < 1e-12f) lpState = 0.0f;
+            buf[idx] = x + lpState * feedback;
+            idx = (idx + 1) % buf.size();
+            return delayed;
+        }
+    };
+
+    // Schroeder all-pass diffuser
+    struct AllPassFilter {
+        std::vector<float> buf;
+        size_t idx = 0;
+        float feedback = 0.5f;
+
+        void init(size_t size, float fb = 0.5f) {
+            buf.assign(std::max<size_t>(1, size), 0.0f);
+            idx = 0;
+            feedback = fb;
+        }
+
+        void clear() {
+            std::fill(buf.begin(), buf.end(), 0.0f);
+            idx = 0;
+        }
+
+        inline float process(float x) {
+            if (buf.empty()) return x;
+            float delayed = buf[idx];
+            float y = -x + delayed;
+            buf[idx] = x + delayed * feedback;
+            if (buf[idx] > -1e-12f && buf[idx] < 1e-12f) buf[idx] = 0.0f;
+            idx = (idx + 1) % buf.size();
+            return y;
+        }
+    };
+
+    // 2nd-order z^-2 all-pass section for Olli Niemitalo Hilbert transformer
+    struct HilbertAllPass {
+        double c = 0.0;
+        double x1 = 0.0, x2 = 0.0;
+        double y1 = 0.0, y2 = 0.0;
+
+        inline double process(double x) {
+            double y = c * (x + y2) - x2;
+            if (y > -1e-18 && y < 1e-18) y = 0.0;
+            x2 = x1;
+            x1 = x;
+            y2 = y1;
+            y1 = y;
+            return y;
+        }
+
+        inline void reset() {
+            x1 = x2 = y1 = y2 = 0.0;
+        }
+    };
+
+    void stopUnlocked();
+    void prepareDsp(int32_t sampleRate, int32_t maxInputSamples);
+    void clearFxBuffers();
+    void resetHilbert();
+    void updateBiquadsIfNeeded();
+    void computeHighPass(Biquad &f, float freq, float q);
+    void computeLowShelf(Biquad &f, float freq, float gainDb);
+    void computePeaking(Biquad &f, float freq, float q, float gainDb);
+    void computeHighShelf(Biquad &f, float freq, float gainDb);
+    void computeLowPass(Biquad &f, float freq, float q);
+    float nextDemoSample();
+
+    mutable std::mutex mStreamLock;
+    std::shared_ptr<oboe::AudioStream> mOutStream;
+    std::shared_ptr<oboe::AudioStream> mInStream;
+    int32_t mOutChannels = 1;
+    int32_t mInChannels = 1;
+    bool mDrainInputOnStart = false;
+
+    // Pre-allocated audio input scratch buffer (no allocations in callback)
+    std::vector<float> mInputBuffer;
+
+    // Control state atomics
+    std::atomic<bool> mRunning{false};
+    std::atomic<bool> mMuted{false};
+    std::atomic<bool> mMonitorOut{true};
+    std::atomic<bool> mDemoMode{false};
+    std::atomic<bool> mNeedsRestart{false};
+
+    // Echo & Reverb parameters
+    std::atomic<bool> mEchoEnabled{false};
+    std::atomic<float> mEchoMix{0.0f};
+    std::atomic<float> mDelayMs{220.0f};
+    std::atomic<float> mFeedback{0.28f};
+    std::atomic<float> mReverbMix{0.0f};
+
+    // EQ & Gain parameters
+    std::atomic<float> mMicGain{1.0f};
+    std::atomic<float> mLowCutHz{100.0f};
+    std::atomic<float> mBassDb{-2.0f};
+    std::atomic<float> mMidDb{3.0f};
+    std::atomic<float> mTrebleDb{2.0f};
+    std::atomic<bool> mLimiterEnabled{true};
+
+    // Anti-feedback parameters
+    std::atomic<bool> mFreqShiftEnabled{false};
+    std::atomic<bool> mGateEnabled{false};
+    std::atomic<float> mGateThresholdDb{-40.0f};
+    std::atomic<float> mHighCutHz{16000.0f};
+
+    // Telemetry atomics (safe lock-free updates from audio thread)
+    std::atomic<bool> mIsAAudio{false};
+    std::atomic<bool> mIsExclusive{false};
+    std::atomic<int32_t> mSampleRate{48000};
+    std::atomic<int32_t> mFramesPerBurst{0};
+    std::atomic<double> mEstLatencyMs{0.0};
+    std::atomic<int32_t> mXRunCount{0};
+    std::atomic<float> mInputRms{0.0f};
+    std::atomic<float> mOutputRms{0.0f};
+    mutable std::atomic<bool> mClipFlag{false};
+    std::atomic<bool> mGateOpenTelemetry{true};
+
+    // Smoothing & state tracking (audio thread only)
+    float mSmoothedGain = 1.0f;
+    float mSmoothedMute = 1.0f;
+    float mSmoothedMonitor = 1.0f;
+    bool mWasFxActive = false;
+    bool mWasMuted = false;
+    bool mWasFreqShiftActive = false;
+    int32_t mDrainCallbacks = 0;
+
+    // Delay & Schroeder Reverb buffers
+    std::vector<float> mDelayBuf;
+    size_t mDelayWriteIdx = 0;
+    CombFilter mCombs[4];
+    AllPassFilter mAllPass[2];
+
+    // Biquad EQ filters & parameter cache
+    Biquad mHighPass, mLowShelf, mMidPeak, mHighShelf, mLowPass;
+    float mCachedLowCut = -1.0f;
+    float mCachedBass = -999.0f;
+    float mCachedMid = -999.0f;
+    float mCachedTreble = -999.0f;
+    float mCachedHighCut = -1.0f;
+
+    // Noise gate envelope state
+    float mGateEnv = 0.0f;
+    float mGateGain = 1.0f;
+    bool mGateOpen = true;
+
+    // Hilbert SSB frequency shifter (+5 Hz anti-howling)
+    HilbertAllPass mHilbertI[4];
+    HilbertAllPass mHilbertQ[4];
+    double mHilbertIDelay = 0.0;
+    double mShiftPhase = 0.0;
+
+    // Demo vocal-range test signal state (C4 -> E4 every 1.5s)
+    int32_t mDemoCounter = 0;
+    double mDemoPhase = 0.0;
+};
+""",
+
+    "app/src/main/cpp/OboeDspEngine.cpp": r"""#include "OboeDspEngine.h"
+
+#include <android/log.h>
+
+#define LOG_TAG "MiiProOboe"
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
+#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+static constexpr float kPi = 3.14159265358979323846f;
+// Olli Niemitalo 90-degree phase-differencing IIR all-pass coefficients (a^2)
+static constexpr double kHilbertCi[4] = {
+    0.47940086558884, 0.87621849353931, 0.97659758950819, 0.99749925593555
+};
+static constexpr double kHilbertCq[4] = {
+    0.16175849836770, 0.73302893234149, 0.94534970032911, 0.99059915668453
+};
+
+OboeDspEngine::~OboeDspEngine() {
+    stop();
+}
+
+bool OboeDspEngine::start(bool demoMode, bool hwAec) {
+    std::lock_guard<std::mutex> lock(mStreamLock);
+    stopUnlocked();
+
+    mDemoMode.store(demoMode, std::memory_order_release);
+    mNeedsRestart.store(false, std::memory_order_release);
+
+    // 1. Open low-latency output stream first (Media usage prevents earpiece routing)
+    oboe::AudioStreamBuilder outBuilder;
+    outBuilder.setDirection(oboe::Direction::Output)
+              ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
+              ->setSharingMode(oboe::SharingMode::Exclusive)
+              ->setFormat(oboe::AudioFormat::Float)
+              ->setChannelCount(oboe::ChannelCount::Mono)
+              ->setUsage(oboe::Usage::Media)
+              ->setContentType(oboe::ContentType::Speech)
+              ->setDataCallback(this)
+              ->setErrorCallback(this);
+
+    oboe::Result res = outBuilder.openStream(mOutStream);
+    if (res != oboe::Result::OK || !mOutStream) {
+        LOGE("Failed to open output stream: %s", oboe::convertToText(res));
+        mOutStream.reset();
+        return false;
+    }
+
+    const int32_t sampleRate = mOutStream->getSampleRate();
+    const int32_t burstFrames = std::max<int32_t>(1, mOutStream->getFramesPerBurst());
+    const int32_t outCap = std::max<int32_t>(burstFrames * 2, mOutStream->getBufferCapacityInFrames());
+    mOutChannels = std::max<int32_t>(1, mOutStream->getChannelCount());
+
+    // Keep output buffer tight (2 bursts) for minimal latency without harsh glitches
+    mOutStream->setBufferSizeInFrames(std::min<int32_t>(burstFrames * 2, outCap));
+
+    // 2. Open low-latency microphone input stream (unless Demo-only)
+    mInChannels = 1;
+    if (!demoMode) {
+        oboe::AudioStreamBuilder inBuilder;
+        inBuilder.setDirection(oboe::Direction::Input)
+                 ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
+                 ->setSharingMode(oboe::SharingMode::Exclusive)
+                 ->setFormat(oboe::AudioFormat::Float)
+                 ->setChannelCount(oboe::ChannelCount::Mono)
+                 ->setSampleRate(sampleRate)
+                 ->setInputPreset(hwAec ? oboe::InputPreset::VoiceCommunication
+                                        : oboe::InputPreset::VoiceRecognition);
+
+        oboe::Result inRes = inBuilder.openStream(mInStream);
+        if (inRes != oboe::Result::OK || !mInStream) {
+            // Fallback with default sharing mode & generic preset for older chipsets
+            oboe::AudioStreamBuilder fallbackIn;
+            fallbackIn.setDirection(oboe::Direction::Input)
+                      ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
+                      ->setSharingMode(oboe::SharingMode::Shared)
+                      ->setFormat(oboe::AudioFormat::Float)
+                      ->setChannelCount(oboe::ChannelCount::Mono)
+                      ->setSampleRate(sampleRate)
+                      ->setInputPreset(oboe::InputPreset::Generic);
+            inRes = fallbackIn.openStream(mInStream);
+        }
+
+        if (inRes != oboe::Result::OK || !mInStream) {
+            LOGE("Failed to open input stream: %s", oboe::convertToText(inRes));
+            mOutStream->close();
+            mOutStream.reset();
+            mInStream.reset();
+            return false;
+        }
+
+        mInChannels = std::max<int32_t>(1, mInStream->getChannelCount());
+    }
+
+    // Pre-allocate DSP buffers before starting real-time threads
+    const int32_t maxInputSamples = std::max<int32_t>(4096, outCap) * std::max<int32_t>(mInChannels, 2);
+    prepareDsp(sampleRate, maxInputSamples);
+
+    // Record hardware telemetry metadata
+    mSampleRate.store(sampleRate, std::memory_order_release);
+    mFramesPerBurst.store(burstFrames, std::memory_order_release);
+    mIsAAudio.store(mOutStream->getAudioApi() == oboe::AudioApi::AAudio, std::memory_order_release);
+    mIsExclusive.store(mOutStream->getSharingMode() == oboe::SharingMode::Exclusive, std::memory_order_release);
+    mXRunCount.store(0, std::memory_order_release);
+    mInputRms.store(0.0f, std::memory_order_release);
+    mOutputRms.store(0.0f, std::memory_order_release);
+    mClipFlag.store(false, std::memory_order_release);
+
+    double estMs = (static_cast<double>(burstFrames * 2) / static_cast<double>(sampleRate)) * 1000.0;
+    auto latRes = mOutStream->calculateLatencyMillis();
+    if (latRes && latRes.value() > 0.0) {
+        estMs = latRes.value();
+    }
+    mEstLatencyMs.store(estMs, std::memory_order_release);
+
+    mDrainInputOnStart = (mInStream != nullptr);
+    mDrainCallbacks = 4;
+    mRunning.store(true, std::memory_order_release);
+
+    if (mInStream) {
+        res = mInStream->requestStart();
+        if (res != oboe::Result::OK) {
+            LOGW("Input requestStart warning: %s", oboe::convertToText(res));
+        }
+    }
+
+    res = mOutStream->requestStart();
+    if (res != oboe::Result::OK) {
+        LOGE("Output requestStart failed: %s", oboe::convertToText(res));
+        stopUnlocked();
+        return false;
+    }
+
+    LOGI("Engine started: %s, %s, sr=%d, burst=%d, inCh=%d, outCh=%d, demo=%d, aec=%d",
+         mIsAAudio.load() ? "AAudio" : "OpenSLES",
+         mIsExclusive.load() ? "Exclusive" : "Shared",
+         sampleRate, burstFrames, mInChannels, mOutChannels, demoMode ? 1 : 0, hwAec ? 1 : 0);
+    return true;
+}
+
+void OboeDspEngine::stop() {
+    std::lock_guard<std::mutex> lock(mStreamLock);
+    stopUnlocked();
+}
+
+void OboeDspEngine::stopUnlocked() {
+    mRunning.store(false, std::memory_order_release);
+
+    // Always stop and close output FIRST so onAudioReady cannot touch mInStream
+    if (mOutStream) {
+        mOutStream->stop();
+        mOutStream->close();
+        mOutStream.reset();
+    }
+    if (mInStream) {
+        mInStream->stop();
+        mInStream->close();
+        mInStream.reset();
+    }
+
+    mInputRms.store(0.0f, std::memory_order_release);
+    mOutputRms.store(0.0f, std::memory_order_release);
+    mClipFlag.store(false, std::memory_order_release);
+    mGateOpenTelemetry.store(true, std::memory_order_release);
+}
+
+void OboeDspEngine::clearRestartFlag() {
+    mNeedsRestart.store(false, std::memory_order_release);
+}
+
+void OboeDspEngine::prepareDsp(int32_t sampleRate, int32_t maxInputSamples) {
+    mSampleRate.store(sampleRate, std::memory_order_release);
+    mInputBuffer.assign(static_cast<size_t>(std::max<int32_t>(512, maxInputSamples)), 0.0f);
+
+    // Max echo delay buffer: 0.70 seconds (supports slider up to 600 ms with headroom)
+    const size_t delayLen = static_cast<size_t>(std::max<int32_t>(1, static_cast<int32_t>(sampleRate * 0.70f)));
+    mDelayBuf.assign(delayLen, 0.0f);
+    mDelayWriteIdx = 0;
+
+    // Classic Freeverb/Schroeder comb & all-pass prime ratios scaled to sampleRate
+    const float srScale = static_cast<float>(sampleRate) / 44100.0f;
+    mCombs[0].init(static_cast<size_t>(1116 * srScale), 0.78f, 0.25f);
+    mCombs[1].init(static_cast<size_t>(1188 * srScale), 0.80f, 0.28f);
+    mCombs[2].init(static_cast<size_t>(1277 * srScale), 0.82f, 0.30f);
+    mCombs[3].init(static_cast<size_t>(1356 * srScale), 0.84f, 0.32f);
+    mAllPass[0].init(static_cast<size_t>(556 * srScale), 0.5f);
+    mAllPass[1].init(static_cast<size_t>(441 * srScale), 0.5f);
+
+    mHighPass.reset();
+    mLowShelf.reset();
+    mMidPeak.reset();
+    mHighShelf.reset();
+    mLowPass.reset();
+    mCachedLowCut = -1.0f;
+    mCachedBass = -999.0f;
+    mCachedMid = -999.0f;
+    mCachedTreble = -999.0f;
+    mCachedHighCut = -1.0f;
+    updateBiquadsIfNeeded();
+
+    for (int k = 0; k < 4; ++k) {
+        mHilbertI[k].c = kHilbertCi[k];
+        mHilbertQ[k].c = kHilbertCq[k];
+    }
+    resetHilbert();
+
+    mGateEnv = 0.0f;
+    mGateGain = 1.0f;
+    mGateOpen = true;
+
+    mSmoothedGain = mMicGain.load(std::memory_order_relaxed);
+    mSmoothedMute = mMuted.load(std::memory_order_relaxed) ? 0.0f : 1.0f;
+    mSmoothedMonitor = mMonitorOut.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+    mWasFxActive = mEchoEnabled.load(std::memory_order_relaxed);
+    mWasMuted = mMuted.load(std::memory_order_relaxed);
+    mWasFreqShiftActive = mFreqShiftEnabled.load(std::memory_order_relaxed);
+    mDemoCounter = 0;
+    mDemoPhase = 0.0;
+}
+
+void OboeDspEngine::resetHilbert() {
+    for (int k = 0; k < 4; ++k) {
+        mHilbertI[k].reset();
+        mHilbertQ[k].reset();
+    }
+    mHilbertIDelay = 0.0;
+    mShiftPhase = 0.0;
+}
+
+void OboeDspEngine::clearFxBuffers() {
+    std::fill(mDelayBuf.begin(), mDelayBuf.end(), 0.0f);
+    mDelayWriteIdx = 0;
+    for (int i = 0; i < 4; ++i) mCombs[i].clear();
+    for (int i = 0; i < 2; ++i) mAllPass[i].clear();
+    resetHilbert();
+    mGateEnv = 0.0f;
+}
+
+void OboeDspEngine::setMute(bool muted) {
+    mMuted.store(muted, std::memory_order_release);
+}
+
+void OboeDspEngine::setMonitorOut(bool enabled) {
+    mMonitorOut.store(enabled, std::memory_order_release);
+}
+
+void OboeDspEngine::setDemoMode(bool enabled) {
+    mDemoMode.store(enabled, std::memory_order_release);
+}
+
+void OboeDspEngine::setEchoParams(bool enabled, float echoMix, float delayMs, float feedback, float reverbMix) {
+    mEchoEnabled.store(enabled, std::memory_order_release);
+    mEchoMix.store(std::clamp(echoMix, 0.0f, 1.0f), std::memory_order_release);
+    mDelayMs.store(std::clamp(delayMs, 60.0f, 600.0f), std::memory_order_release);
+    // Hard ceiling at 0.70 prevents runaway echo oscillation
+    mFeedback.store(std::clamp(feedback, 0.0f, 0.70f), std::memory_order_release);
+    mReverbMix.store(std::clamp(reverbMix, 0.0f, 0.60f), std::memory_order_release);
+}
+
+void OboeDspEngine::setEqParams(float micGain, float lowCutHz, float bassDb, float midDb, float trebleDb, bool limiterEnabled) {
+    mMicGain.store(std::clamp(micGain, 0.0f, 2.5f), std::memory_order_release);
+    mLowCutHz.store(std::clamp(lowCutHz, 20.0f, 250.0f), std::memory_order_release);
+    mBassDb.store(std::clamp(bassDb, -12.0f, 12.0f), std::memory_order_release);
+    mMidDb.store(std::clamp(midDb, -12.0f, 12.0f), std::memory_order_release);
+    mTrebleDb.store(std::clamp(trebleDb, -12.0f, 12.0f), std::memory_order_release);
+    mLimiterEnabled.store(limiterEnabled, std::memory_order_release);
+}
+
+void OboeDspEngine::setAntiFeedbackParams(bool freqShiftEnabled, bool gateEnabled, float gateThresholdDb, float highCutHz) {
+    mFreqShiftEnabled.store(freqShiftEnabled, std::memory_order_release);
+    mGateEnabled.store(gateEnabled, std::memory_order_release);
+    mGateThresholdDb.store(std::clamp(gateThresholdDb, -60.0f, -15.0f), std::memory_order_release);
+    mHighCutHz.store(std::clamp(highCutHz, 3000.0f, 16000.0f), std::memory_order_release);
+}
+
+DspTelemetry OboeDspEngine::getTelemetry() const {
+    DspTelemetry t;
+    t.running = mRunning.load(std::memory_order_acquire);
+    t.isAAudio = mIsAAudio.load(std::memory_order_acquire);
+    t.isExclusive = mIsExclusive.load(std::memory_order_acquire);
+    t.sampleRate = mSampleRate.load(std::memory_order_acquire);
+    t.framesPerBurst = mFramesPerBurst.load(std::memory_order_acquire);
+    t.estLatencyMs = mEstLatencyMs.load(std::memory_order_acquire);
+    t.xRunCount = mXRunCount.load(std::memory_order_acquire);
+    t.inputRms = mInputRms.load(std::memory_order_acquire);
+    t.outputRms = mOutputRms.load(std::memory_order_acquire);
+    t.clipped = mClipFlag.exchange(false, std::memory_order_relaxed);
+    t.gateOpen = mGateOpenTelemetry.load(std::memory_order_acquire);
+    t.needsRestart = mNeedsRestart.load(std::memory_order_acquire);
+    return t;
+}
+
+void OboeDspEngine::updateBiquadsIfNeeded() {
+    const float lc = mLowCutHz.load(std::memory_order_relaxed);
+    const float ba = mBassDb.load(std::memory_order_relaxed);
+    const float mi = mMidDb.load(std::memory_order_relaxed);
+    const float tr = mTrebleDb.load(std::memory_order_relaxed);
+    const float hc = mHighCutHz.load(std::memory_order_relaxed);
+
+    if (std::fabs(lc - mCachedLowCut) > 0.1f) {
+        computeHighPass(mHighPass, lc, 0.7071f);
+        mCachedLowCut = lc;
+    }
+    if (std::fabs(ba - mCachedBass) > 0.05f) {
+        computeLowShelf(mLowShelf, 200.0f, ba);
+        mCachedBass = ba;
+    }
+    if (std::fabs(mi - mCachedMid) > 0.05f) {
+        computePeaking(mMidPeak, 1200.0f, 1.0f, mi);
+        mCachedMid = mi;
+    }
+    if (std::fabs(tr - mCachedTreble) > 0.05f) {
+        computeHighShelf(mHighShelf, 4000.0f, tr);
+        mCachedTreble = tr;
+    }
+    if (std::fabs(hc - mCachedHighCut) > 1.0f) {
+        computeLowPass(mLowPass, hc, 0.7071f);
+        mCachedHighCut = hc;
+    }
+}
+
+void OboeDspEngine::computeHighPass(Biquad &f, float freq, float q) {
+    const float sr = static_cast<float>(mSampleRate.load(std::memory_order_relaxed));
+    const float fc = std::clamp(freq, 15.0f, sr * 0.45f);
+    const float w = 2.0f * kPi * fc / sr;
+    const float cosW = std::cos(w);
+    const float sinW = std::sin(w);
+    const float alpha = sinW / (2.0f * q);
+    const float a0 = 1.0f + alpha;
+    f.b0 = ((1.0f + cosW) * 0.5f) / a0;
+    f.b1 = (-(1.0f + cosW)) / a0;
+    f.b2 = f.b0;
+    f.a1 = (-2.0f * cosW) / a0;
+    f.a2 = (1.0f - alpha) / a0;
+}
+
+void OboeDspEngine::computeLowShelf(Biquad &f, float freq, float gainDb) {
+    const float sr = static_cast<float>(mSampleRate.load(std::memory_order_relaxed));
+    const float A = std::pow(10.0f, gainDb / 40.0f);
+    const float w = 2.0f * kPi * std::clamp(freq, 30.0f, sr * 0.45f) / sr;
+    const float cosW = std::cos(w);
+    const float sinW = std::sin(w);
+    const float alpha = sinW * 0.5f * std::sqrt(2.0f);
+    const float twoSqrtAAlpha = 2.0f * std::sqrt(A) * alpha;
+    const float a0 = (A + 1.0f) + (A - 1.0f) * cosW + twoSqrtAAlpha;
+    f.b0 = (A * ((A + 1.0f) - (A - 1.0f) * cosW + twoSqrtAAlpha)) / a0;
+    f.b1 = (2.0f * A * ((A - 1.0f) - (A + 1.0f) * cosW)) / a0;
+    f.b2 = (A * ((A + 1.0f) - (A - 1.0f) * cosW - twoSqrtAAlpha)) / a0;
+    f.a1 = (-2.0f * ((A - 1.0f) + (A + 1.0f) * cosW)) / a0;
+    f.a2 = ((A + 1.0f) + (A - 1.0f) * cosW - twoSqrtAAlpha) / a0;
+}
+
+void OboeDspEngine::computePeaking(Biquad &f, float freq, float q, float gainDb) {
+    const float sr = static_cast<float>(mSampleRate.load(std::memory_order_relaxed));
+    const float A = std::pow(10.0f, gainDb / 40.0f);
+    const float w = 2.0f * kPi * std::clamp(freq, 80.0f, sr * 0.45f) / sr;
+    const float cosW = std::cos(w);
+    const float sinW = std::sin(w);
+    const float alpha = sinW / (2.0f * q);
+    const float a0 = 1.0f + alpha / A;
+    f.b0 = (1.0f + alpha * A) / a0;
+    f.b1 = (-2.0f * cosW) / a0;
+    f.b2 = (1.0f - alpha * A) / a0;
+    f.a1 = f.b1;
+    f.a2 = (1.0f - alpha / A) / a0;
+}
+
+void OboeDspEngine::computeHighShelf(Biquad &f, float freq, float gainDb) {
+    const float sr = static_cast<float>(mSampleRate.load(std::memory_order_relaxed));
+    const float A = std::pow(10.0f, gainDb / 40.0f);
+    const float w = 2.0f * kPi * std::clamp(freq, 500.0f, sr * 0.45f) / sr;
+    const float cosW = std::cos(w);
+    const float sinW = std::sin(w);
+    const float alpha = sinW * 0.5f * std::sqrt(2.0f);
+    const float twoSqrtAAlpha = 2.0f * std::sqrt(A) * alpha;
+    const float a0 = (A + 1.0f) - (A - 1.0f) * cosW + twoSqrtAAlpha;
+    f.b0 = (A * ((A + 1.0f) + (A - 1.0f) * cosW + twoSqrtAAlpha)) / a0;
+    f.b1 = (-2.0f * A * ((A - 1.0f) + (A + 1.0f) * cosW)) / a0;
+    f.b2 = (A * ((A + 1.0f) + (A - 1.0f) * cosW - twoSqrtAAlpha)) / a0;
+    f.a1 = (2.0f * ((A - 1.0f) - (A + 1.0f) * cosW)) / a0;
+    f.a2 = ((A + 1.0f) - (A - 1.0f) * cosW - twoSqrtAAlpha) / a0;
+}
+
+void OboeDspEngine::computeLowPass(Biquad &f, float freq, float q) {
+    const float sr = static_cast<float>(mSampleRate.load(std::memory_order_relaxed));
+    const float fc = std::clamp(freq, 200.0f, sr * 0.45f);
+    const float w = 2.0f * kPi * fc / sr;
+    const float cosW = std::cos(w);
+    const float sinW = std::sin(w);
+    const float alpha = sinW / (2.0f * q);
+    const float a0 = 1.0f + alpha;
+    f.b0 = ((1.0f - cosW) * 0.5f) / a0;
+    f.b1 = (1.0f - cosW) / a0;
+    f.b2 = f.b0;
+    f.a1 = (-2.0f * cosW) / a0;
+    f.a2 = (1.0f - alpha) / a0;
+}
+
+float OboeDspEngine::nextDemoSample() {
+    const int32_t sr = std::max<int32_t>(1, mSampleRate.load(std::memory_order_relaxed));
+    const int32_t period = static_cast<int32_t>(sr * 1.5f);
+    const int32_t note1End = static_cast<int32_t>(sr * 0.19f);
+    const int32_t note2End = static_cast<int32_t>(sr * 0.42f);
+
+    float env = 0.0f;
+    float freq = 261.63f; // C4
+    if (mDemoCounter < note1End) {
+        const float pos = static_cast<float>(mDemoCounter) / static_cast<float>(std::max<int32_t>(1, note1End));
+        env = (pos < 0.1f) ? (pos / 0.1f) : (pos > 0.8f ? (1.0f - pos) / 0.2f : 1.0f);
+        freq = 261.63f;
+    } else if (mDemoCounter < note2End) {
+        const int32_t local = mDemoCounter - note1End;
+        const int32_t len = std::max<int32_t>(1, note2End - note1End);
+        const float pos = static_cast<float>(local) / static_cast<float>(len);
+        env = (pos < 0.1f) ? (pos / 0.1f) : (pos > 0.72f ? (1.0f - pos) / 0.28f : 1.0f);
+        freq = 329.63f; // E4
+    }
+
+    mDemoCounter = (mDemoCounter + 1) % period;
+    if (env <= 0.0f) return 0.0f;
+
+    mDemoPhase += static_cast<double>(freq) / static_cast<double>(sr);
+    if (mDemoPhase >= 1.0) mDemoPhase -= 1.0;
+
+    // Warm blend of fundamental sine + soft 2nd/3rd harmonics for clear EQ testing
+    const double ang = 2.0 * static_cast<double>(kPi) * mDemoPhase;
+    const float wave = static_cast<float>(
+        0.65 * std::sin(ang) +
+        0.22 * std::sin(ang * 2.0) +
+        0.13 * std::sin(ang * 3.0)
+    );
+    return wave * env * 0.50f;
+}
+
+oboe::DataCallbackResult OboeDspEngine::onAudioReady(
+    oboe::AudioStream *stream,
+    void *audioData,
+    int32_t numFrames
+) {
+    float *out = static_cast<float *>(audioData);
+    const int32_t totalOutSamples = numFrames * mOutChannels;
+
+    if (!mRunning.load(std::memory_order_relaxed)) {
+        std::fill(out, out + totalOutSamples, 0.0f);
+        return oboe::DataCallbackResult::Stop;
+    }
+
+    // Track output XRuns safely without locking
+    auto xr = stream->getXRunCount();
+    if (xr) {
+        mXRunCount.store(xr.value(), std::memory_order_relaxed);
+    }
+
+    const bool demoMode = mDemoMode.load(std::memory_order_relaxed);
+    const bool muted = mMuted.load(std::memory_order_relaxed);
+    const bool monitorOut = mMonitorOut.load(std::memory_order_relaxed);
+    const bool echoOn = mEchoEnabled.load(std::memory_order_relaxed);
+    const float echoMix = mEchoMix.load(std::memory_order_relaxed);
+    const float feedback = mFeedback.load(std::memory_order_relaxed);
+    const float revMix = mReverbMix.load(std::memory_order_relaxed);
+    const bool limiter = mLimiterEnabled.load(std::memory_order_relaxed);
+    const bool freqShiftOn = mFreqShiftEnabled.load(std::memory_order_relaxed);
+    const bool gateOn = mGateEnabled.load(std::memory_order_relaxed);
+    const float gateThreshDb = mGateThresholdDb.load(std::memory_order_relaxed);
+    const bool useLowPass = mHighCutHz.load(std::memory_order_relaxed) < 15900.0f;
+
+    updateBiquadsIfNeeded();
+
+    // Instant tail flush when turning Mute ON or Echo OFF
+    if ((muted && !mWasMuted) || (!echoOn && mWasFxActive)) {
+        clearFxBuffers();
+    }
+    if (!freqShiftOn && mWasFreqShiftActive) {
+        resetHilbert();
+    }
+    mWasMuted = muted;
+    mWasFxActive = echoOn;
+    mWasFreqShiftActive = freqShiftOn;
+
+    // Drain any stale queued input frames on the first few callbacks to lock low latency
+    int32_t framesRead = 0;
+    const int32_t maxReadFrames = static_cast<int32_t>(mInputBuffer.size()) / std::max<int32_t>(1, mInChannels);
+    const int32_t framesToRead = std::min<int32_t>(numFrames, maxReadFrames);
+
+    if (!demoMode && mInStream) {
+        if (mDrainInputOnStart && mDrainCallbacks > 0) {
+            auto avail = mInStream->getAvailableFrames();
+            if (avail && avail.value() > framesToRead * 2) {
+                int32_t toSkip = std::min<int32_t>(avail.value() - framesToRead, framesToRead);
+                mInStream->read(mInputBuffer.data(), toSkip, 0);
+            }
+            if (--mDrainCallbacks <= 0) {
+                mDrainInputOnStart = false;
+            }
+        }
+        auto readRes = mInStream->read(mInputBuffer.data(), framesToRead, 0);
+        if (readRes) {
+            framesRead = std::max<int32_t>(0, readRes.value());
+        }
+    }
+
+    const float sr = static_cast<float>(std::max<int32_t>(1, mSampleRate.load(std::memory_order_relaxed)));
+    const float targetGain = mMicGain.load(std::memory_order_relaxed);
+    const float targetMute = muted ? 0.0f : 1.0f;
+    const float targetMon = (monitorOut && !muted) ? 1.0f : 0.0f;
+
+    const float gateOpenLin = std::pow(10.0f, gateThreshDb / 20.0f);
+    const float gateCloseLin = std::pow(10.0f, (gateThreshDb - 4.0f) / 20.0f);
+    const float gateEnvCoeff = std::exp(-1.0f / (0.005f * sr));
+    const float gateAtkCoeff = 1.0f - std::exp(-1.0f / (0.002f * sr));
+    const float gateRelCoeff = 1.0f - std::exp(-1.0f / (0.130f * sr));
+    const double phaseInc = (2.0 * static_cast<double>(kPi) * 5.0) / static_cast<double>(sr);
+
+    const size_t delayLen = mDelayBuf.size();
+    const float maxDelayS = static_cast<float>(delayLen > 2 ? delayLen - 2 : 1);
+    const float targetDelaySamples = std::clamp(
+        (mDelayMs.load(std::memory_order_relaxed) / 1000.0f) * sr,
+        1.0f,
+        maxDelayS
+    );
+
+    float inSqSum = 0.0f;
+    float outSqSum = 0.0f;
+    bool clipped = false;
+
+    for (int32_t i = 0; i < numFrames; ++i) {
+        // 1. Acquire mono input sample (average stereo if device ignored Mono request)
+        float raw = 0.0f;
+        if (demoMode) {
+            raw = nextDemoSample();
+        } else if (i < framesRead) {
+            if (mInChannels == 1) {
+                raw = mInputBuffer[static_cast<size_t>(i)];
+            } else {
+                const size_t base = static_cast<size_t>(i * mInChannels);
+                raw = 0.5f * (mInputBuffer[base] + mInputBuffer[base + 1]);
+            }
+        }
+        inSqSum += raw * raw;
+
+        // Smooth control ramps to avoid zipper/pop artifacts
+        mSmoothedGain += 0.01f * (targetGain - mSmoothedGain);
+        mSmoothedMute += 0.05f * (targetMute - mSmoothedMute);
+        mSmoothedMonitor += 0.02f * (targetMon - mSmoothedMonitor);
+
+        float x = raw * mSmoothedGain;
+
+        // 2. Low-Cut BEFORE Noise Gate so low rumble/wind does not falsely trip the gate
+        x = mHighPass.process(x);
+
+        // 3. Hysteresis Noise Gate
+        if (gateOn) {
+            const float absX = std::fabs(x);
+            if (absX > mGateEnv) {
+                mGateEnv = absX;
+            } else {
+                mGateEnv = mGateEnv * gateEnvCoeff + absX * (1.0f - gateEnvCoeff);
+            }
+            if (mGateEnv < 1e-12f) mGateEnv = 0.0f;
+
+            if (mGateEnv >= gateOpenLin) {
+                mGateOpen = true;
+            } else if (mGateEnv <= gateCloseLin) {
+                mGateOpen = false;
+            }
+            const float targetG = mGateOpen ? 1.0f : 0.0f;
+            const float coeff = (targetG > mGateGain) ? gateAtkCoeff : gateRelCoeff;
+            mGateGain += coeff * (targetG - mGateGain);
+            if (mGateGain < 1e-12f) mGateGain = 0.0f;
+            x *= mGateGain;
+        } else {
+            mGateGain = 1.0f;
+            mGateOpen = true;
+        }
+
+        // 4. 3-Band EQ + optional High-Cut (tames shrill feedback whistles)
+        x = mLowShelf.process(x);
+        x = mMidPeak.process(x);
+        x = mHighShelf.process(x);
+        if (useLowPass) {
+            x = mLowPass.process(x);
+        }
+
+        // 5. Parallel Echo & Schroeder Reverb
+        float wetEcho = 0.0f;
+        float wetRev = 0.0f;
+        if (echoOn && !muted) {
+            if (delayLen > 2) {
+                float readPos = static_cast<float>(mDelayWriteIdx) - targetDelaySamples;
+                while (readPos < 0.0f) readPos += static_cast<float>(delayLen);
+                const size_t idx0 = static_cast<size_t>(readPos) % delayLen;
+                const size_t idx1 = (idx0 + 1) % delayLen;
+                const float frac = readPos - std::floor(readPos);
+                const float delayed = mDelayBuf[idx0] * (1.0f - frac) + mDelayBuf[idx1] * frac;
+
+                float fbSample = x + delayed * feedback;
+                if (fbSample > -1e-12f && fbSample < 1e-12f) fbSample = 0.0f;
+                mDelayBuf[mDelayWriteIdx] = std::clamp(fbSample, -1.5f, 1.5f);
+                mDelayWriteIdx = (mDelayWriteIdx + 1) % delayLen;
+                wetEcho = delayed * echoMix;
+            }
+
+            if (revMix > 0.001f) {
+                float combSum = 0.0f;
+                for (int c = 0; c < 4; ++c) {
+                    combSum += mCombs[c].process(x * 0.25f);
+                }
+                float diffused = mAllPass[0].process(combSum);
+                diffused = mAllPass[1].process(diffused);
+                wetRev = diffused * revMix;
+            }
+        }
+
+        float y = (x + wetEcho + wetRev) * mSmoothedMute;
+
+        // 6. +5 Hz Hilbert SSB Frequency Shifter (breaks feedback phase coherence)
+        if (freqShiftOn && !muted) {
+            double iVal = static_cast<double>(y);
+            double qVal = static_cast<double>(y);
+            for (int k = 0; k < 4; ++k) {
+                iVal = mHilbertI[k].process(iVal);
+                qVal = mHilbertQ[k].process(qVal);
+            }
+            const double iDelayed = mHilbertIDelay;
+            mHilbertIDelay = iVal;
+            const double shifted = iDelayed * std::cos(mShiftPhase) + qVal * std::sin(mShiftPhase);
+            mShiftPhase += phaseInc;
+            if (mShiftPhase >= 2.0 * static_cast<double>(kPi)) {
+                mShiftPhase -= 2.0 * static_cast<double>(kPi);
+            }
+            y = static_cast<float>(shifted);
+        }
+
+        // 7. Zero-latency soft limiter (protects speakers from harsh clipping)
+        if (limiter) {
+            const float absY = std::fabs(y);
+            if (absY > 0.75f) {
+                const float sign = (y >= 0.0f) ? 1.0f : -1.0f;
+                const float excess = (absY - 0.75f) / 0.25f;
+                y = sign * (0.75f + 0.23f * std::tanh(excess));
+            }
+        } else {
+            y = std::clamp(y, -1.0f, 1.0f);
+        }
+
+        if (std::fabs(y) >= 0.96f) {
+            clipped = true;
+        }
+
+        const float outSample = y * mSmoothedMonitor;
+        outSqSum += outSample * outSample;
+
+        if (mOutChannels == 1) {
+            out[i] = outSample;
+        } else {
+            const size_t base = static_cast<size_t>(i * mOutChannels);
+            for (int32_t ch = 0; ch < mOutChannels; ++ch) {
+                out[base + ch] = outSample;
+            }
+        }
+    }
+
+    const float denom = static_cast<float>(std::max<int32_t>(1, numFrames));
+    mInputRms.store(std::sqrt(inSqSum / denom), std::memory_order_relaxed);
+    mOutputRms.store(std::sqrt(outSqSum / denom), std::memory_order_relaxed);
+    mGateOpenTelemetry.store(mGateOpen, std::memory_order_relaxed);
+    if (clipped) {
+        mClipFlag.store(true, std::memory_order_relaxed);
+    }
+
+    return oboe::DataCallbackResult::Continue;
+}
+
+void OboeDspEngine::onErrorAfterClose(oboe::AudioStream *stream, oboe::Result error) {
+    LOGW("Stream disconnected/error: %s", oboe::convertToText(error));
+    if (error == oboe::Result::ErrorDisconnected && mRunning.load(std::memory_order_relaxed)) {
+        // Defer stream reopen cleanly to Kotlin UI thread to prevent audio callback deadlocks
+        mNeedsRestart.store(true, std::memory_order_release);
+    }
+}
+""",
+
+    "app/src/main/cpp/native-lib.cpp": r"""#include <jni.h>
+#include "OboeDspEngine.h"
+
+namespace {
+OboeDspEngine gEngine;
+}
+
+extern "C" {
+
+JNIEXPORT jboolean JNICALL
+Java_com_miipro_micdsp_NativeAudioEngine_nativeStart(
+        JNIEnv *, jobject, jboolean demoMode, jboolean hwAec) {
+    return gEngine.start(demoMode == JNI_TRUE, hwAec == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_miipro_micdsp_NativeAudioEngine_nativeStop(JNIEnv *, jobject) {
+    gEngine.stop();
+}
+
+JNIEXPORT void JNICALL
+Java_com_miipro_micdsp_NativeAudioEngine_nativeClearRestartFlag(JNIEnv *, jobject) {
+    gEngine.clearRestartFlag();
+}
+
+JNIEXPORT void JNICALL
+Java_com_miipro_micdsp_NativeAudioEngine_nativeSetMute(
+        JNIEnv *, jobject, jboolean muted) {
+    gEngine.setMute(muted == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_com_miipro_micdsp_NativeAudioEngine_nativeSetMonitorOut(
+        JNIEnv *, jobject, jboolean enabled) {
+    gEngine.setMonitorOut(enabled == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_com_miipro_micdsp_NativeAudioEngine_nativeSetDemoMode(
+        JNIEnv *, jobject, jboolean enabled) {
+    gEngine.setDemoMode(enabled == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_com_miipro_micdsp_NativeAudioEngine_nativeSetEchoParams(
+        JNIEnv *, jobject,
+        jboolean enabled, jfloat echoMix, jfloat delayMs, jfloat feedback, jfloat reverbMix) {
+    gEngine.setEchoParams(enabled == JNI_TRUE, echoMix, delayMs, feedback, reverbMix);
+}
+
+JNIEXPORT void JNICALL
+Java_com_miipro_micdsp_NativeAudioEngine_nativeSetEqParams(
+        JNIEnv *, jobject,
+        jfloat micGain, jfloat lowCutHz, jfloat bassDb, jfloat midDb, jfloat trebleDb, jboolean limiterEnabled) {
+    gEngine.setEqParams(micGain, lowCutHz, bassDb, midDb, trebleDb, limiterEnabled == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_com_miipro_micdsp_NativeAudioEngine_nativeSetAntiFeedbackParams(
+        JNIEnv *, jobject,
+        jboolean freqShiftEnabled, jboolean gateEnabled, jfloat gateThresholdDb, jfloat highCutHz) {
+    gEngine.setAntiFeedbackParams(
+        freqShiftEnabled == JNI_TRUE,
+        gateEnabled == JNI_TRUE,
+        gateThresholdDb,
+        highCutHz
+    );
+}
+
+JNIEXPORT jdoubleArray JNICALL
+Java_com_miipro_micdsp_NativeAudioEngine_nativeGetTelemetry(JNIEnv *env, jobject) {
+    DspTelemetry t = gEngine.getTelemetry();
+    jdouble values[12] = {
+        t.running ? 1.0 : 0.0,
+        t.isAAudio ? 1.0 : 0.0,
+        t.isExclusive ? 1.0 : 0.0,
+        static_cast<jdouble>(t.sampleRate),
+        static_cast<jdouble>(t.framesPerBurst),
+        t.estLatencyMs,
+        static_cast<jdouble>(t.xRunCount),
+        static_cast<jdouble>(t.inputRms),
+        static_cast<jdouble>(t.outputRms),
+        t.clipped ? 1.0 : 0.0,
+        t.gateOpen ? 1.0 : 0.0,
+        t.needsRestart ? 1.0 : 0.0
+    };
+    jdoubleArray arr = env->NewDoubleArray(12);
+    if (arr != nullptr) {
+        env->SetDoubleArrayRegion(arr, 0, 12, values);
+    }
+    return arr;
+}
+
+} // extern "C"
+""",
+
+    # -------------------------------------------------------------------------
+    # 5. Kotlin JNI Bridge & Studio Console UI
+    # -------------------------------------------------------------------------
+    "app/src/main/java/com/miipro/micdsp/NativeAudioEngine.kt": r"""package com.miipro.micdsp
+
+/**
+ * Kotlin JNI wrapper around the native C++ Oboe DSP engine (libmiipromicdsp.so).
+ */
+class NativeAudioEngine {
+    val isLoaded: Boolean = try {
+        System.loadLibrary("miipromicdsp")
+        true
+    } catch (t: Throwable) {
+        false
+    }
+
+    external fun nativeStart(demoMode: Boolean, hwAec: Boolean): Boolean
+    external fun nativeStop()
+    external fun nativeClearRestartFlag()
+    external fun nativeSetMute(muted: Boolean)
+    external fun nativeSetMonitorOut(enabled: Boolean)
+    external fun nativeSetDemoMode(enabled: Boolean)
+    external fun nativeSetEchoParams(
+        enabled: Boolean,
+        echoMix: Float,
+        delayMs: Float,
+        feedback: Float,
+        reverbMix: Float
+    )
+    external fun nativeSetEqParams(
+        micGain: Float,
+        lowCutHz: Float,
+        bassDb: Float,
+        midDb: Float,
+        trebleDb: Float,
+        limiterEnabled: Boolean
+    )
+    external fun nativeSetAntiFeedbackParams(
+        freqShiftEnabled: Boolean,
+        gateEnabled: Boolean,
+        gateThresholdDb: Float,
+        highCutHz: Float
+    )
+    external fun nativeGetTelemetry(): DoubleArray
+}
+""",
+
+    "app/src/main/java/com/miipro/micdsp/MainActivity.kt": r"""package com.miipro.micdsp
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
+import androidx.core.content.ContextCompat
+import java.util.Locale
+import kotlin.math.log10
+import kotlin.math.max
+
+/**
+ * Mii Pro Mic DSP — Native Low-Latency Console (Kotlin + C++ Oboe/AAudio).
+ * Built programmatically to avoid XML layout desync and keep UI responsive.
+ */
+class MainActivity : AppCompatActivity() {
+
+    private val engine = NativeAudioEngine()
+    private val uiHandler = Handler(Looper.getMainLooper())
+
+    // Studio Palette
+    private val colBg = Color.parseColor("#111216")
+    private val colCard = Color.parseColor("#181A20")
+    private val colInner = Color.parseColor("#111216")
+    private val colBorder = Color.parseColor("#2A2E39")
+    private val colGold = Color.parseColor("#D4AF63")
+    private val colGoldLight = Color.parseColor("#E7C986")
+    private val colGreen = Color.parseColor("#2ECC71")
+    private val colPurple = Color.parseColor("#9B59B6")
+    private val colPurpleLight = Color.parseColor("#C997E0")
+    private val colRed = Color.parseColor("#E74C3C")
+    private val colAmber = Color.parseColor("#F39C12")
+    private val colText = Color.parseColor("#F1F3F5")
+    private val colMuted = Color.parseColor("#9CA3AF")
+
+    // Engine & DSP State
+    private var isRunning = false
+    private var isDemo = false
+    private var isMuted = false
+    private var monitorOut = true
+    private var hwAecEnabled = false
+    private var echoEnabled = false
+    private var echoMix = 0
+    private var delayMs = 220
+    private var feedback = 28
+    private var reverbMix = 0
+    private var micGain = 100
+    private var lowCutHz = 100
+    private var bassDb = -2
+    private var midDb = 3
+    private var trebleDb = 2
+    private var limiterEnabled = true
+    private var freqShiftEnabled = false
+    private var gateEnabled = false
+    private var gateThresholdDb = -40
+    private var highCutHz = 16000
+    private var isSyncingUi = false
+    private var pendingStartAfterPerm = false
+    private var lastClipShownMs = 0L
+    private var lastAutoRestartMs = 0L
+
+    // UI References
+    private lateinit var statusPill: TextView
+    private lateinit var telemetryText: TextView
+    private lateinit var startBtn: Button
+    private lateinit var muteBtn: Button
+    private lateinit var demoBtn: Button
+    private lateinit var monitorSwitch: SwitchCompat
+    private lateinit var hwAecSwitch: SwitchCompat
+    private lateinit var inputDbText: TextView
+    private lateinit var outputDbText: TextView
+    private lateinit var gateBadge: TextView
+    private lateinit var clipBadge: TextView
+    private lateinit var levelMeterView: DualLevelMeterView
+
+    // Anti-Feedback controls
+    private lateinit var freqShiftSwitch: SwitchCompat
+    private lateinit var gateSwitch: SwitchCompat
+    private lateinit var gateSeek: SeekBar
+    private lateinit var gateVal: TextView
+    private lateinit var highCutSeek: SeekBar
+    private lateinit var highCutVal: TextView
+
+    // Echo & Reverb controls
+    private lateinit var echoSwitch: SwitchCompat
+    private lateinit var echoMixSeek: SeekBar
+    private lateinit var echoMixVal: TextView
+    private lateinit var delaySeek: SeekBar
+    private lateinit var delayVal: TextView
+    private lateinit var feedbackSeek: SeekBar
+    private lateinit var feedbackVal: TextView
+    private lateinit var reverbSeek: SeekBar
+    private lateinit var reverbVal: TextView
+
+    // EQ & Gain controls
+    private lateinit var gainSeek: SeekBar
+    private lateinit var gainVal: TextView
+    private lateinit var lowCutSeek: SeekBar
+    private lateinit var lowCutVal: TextView
+    private lateinit var bassSeek: SeekBar
+    private lateinit var bassVal: TextView
+    private lateinit var midSeek: SeekBar
+    private lateinit var midVal: TextView
+    private lateinit var trebleSeek: SeekBar
+    private lateinit var trebleVal: TextView
+    private lateinit var limiterSwitch: SwitchCompat
+
+    private val permLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            if (pendingStartAfterPerm) {
+                pendingStartAfterPerm = false
+                startAudioEngine(demo = false)
+            }
+        } else {
+            pendingStartAfterPerm = false
+            toast("ไม่ได้รับอนุญาตไมโครโฟน — ลองกดโหมดทดสอบ (Demo) ได้ครับ")
+        }
+    }
+
+    private val pollRunnable = object : Runnable {
+        override fun run() {
+            pollTelemetry()
+            uiHandler.postDelayed(this, 40L)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        loadPrefs()
+        buildUi()
+        syncUi()
+        if (!engine.isLoaded) {
+            statusPill.text = "โหลดเอนจินไม่สำเร็จ"
+            statusPill.setTextColor(colRed)
+            toast("ไม่พบไลบรารี native miipromicdsp")
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        uiHandler.removeCallbacks(pollRunnable)
+        uiHandler.post(pollRunnable)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        uiHandler.removeCallbacks(pollRunnable)
+    }
+
+    override fun onDestroy() {
+        uiHandler.removeCallbacks(pollRunnable)
+        if (engine.isLoaded) {
+            try {
+                engine.nativeStop()
+            } catch (_: Throwable) {
+            }
+        }
+        super.onDestroy()
+    }
+
+    // -------------------------------------------------------------------------
+    // UI Construction
+    // -------------------------------------------------------------------------
+    private fun buildUi() {
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(colBg)
+            isFillViewport = true
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(14), dp(12), dp(28))
+        }
+        scroll.addView(root)
+
+        // 1. Header Card
+        val header = makeCard(colCard, colBorder)
+        val headerTop = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        titleCol.addView(TextView(this).apply {
+            text = "Mii Pro Mic DSP"
+            textSize = 21f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(colGold)
+        })
+        titleCol.addView(TextView(this).apply {
+            text = "Native C++ Oboe • สาย AUX / หูฟัง Low-Latency"
+            textSize = 11.5f
+            setTextColor(colMuted)
+        })
+        statusPill = TextView(this).apply {
+            text = "พร้อมใช้งาน"
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(colMuted)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = roundBg(Color.parseColor("#222630"), colBorder, 20)
+        }
+        headerTop.addView(titleCol)
+        headerTop.addView(statusPill)
+        header.addView(headerTop, lpMatch(bottomMarginDp = 8))
+
+        telemetryText = TextView(this).apply {
+            text = "API: --  •  RATE: --  •  BURST: --  •  LATENCY: --  •  XRUN: 0"
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(colGoldLight)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = roundBg(colInner, colBorder, 8)
+        }
+        header.addView(telemetryText, lpMatch())
+        root.addView(header, lpCard())
+
+        // 2. Quick Safety Notice
+        val noticeCard = makeCard(Color.parseColor("#1E1B14"), Color.parseColor("#6E5A31"))
+        noticeCard.addView(TextView(this).apply {
+            text = "ลดเสียงลำโพงก่อนเปิดไมค์ • หันหน้าลำโพงออกหรือยืนหลังลำโพงช่วยกันหอนสาย AUX 1 ม. ได้ดีสุด • Bluetooth และไมค์ลอย UHF 631.8 MHz เดิมยังมีข้อจำกัดเหมือนเดิม"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#F5DFB0"))
+            setLineSpacing(dp(2).toFloat(), 1.0f)
+        })
+        root.addView(noticeCard, lpCard())
+
+        // 3. Main Action Buttons & Hardware Switches
+        val ctrlCard = makeCard(colCard, colBorder)
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        startBtn = Button(this).apply {
+            text = "เปิดไมค์สด (Start)"
+            isAllCaps = false
+            textSize = 14.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0B1A11"))
+            background = roundBg(colGreen, colGreen, 12)
+            setPadding(dp(8), dp(14), dp(8), dp(14))
+            setOnClickListener {
+                if (isRunning) stopAudioEngine() else requestMicAndStart()
+            }
+        }
+        muteBtn = Button(this).apply {
+            text = "MUTE ไมค์"
+            isAllCaps = false
+            textSize = 14.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(colRed)
+            background = roundBg(Color.parseColor("#2A1D1F"), colRed, 12)
+            setPadding(dp(8), dp(14), dp(8), dp(14))
+            setOnClickListener { toggleMute() }
+        }
+        btnRow.addView(startBtn, lpHalf(rightDp = 5))
+        btnRow.addView(muteBtn, lpHalf(leftDp = 5))
+        ctrlCard.addView(btnRow, lpMatch(bottomMarginDp = 10))
+
+        demoBtn = Button(this).apply {
+            text = "ทดสอบเสียงจำลอง (Demo C4 → E4)"
+            isAllCaps = false
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(colPurpleLight)
+            background = roundBg(Color.parseColor("#241B2D"), colPurple, 10)
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            setOnClickListener {
+                if (isRunning && isDemo) stopAudioEngine() else startAudioEngine(demo = true)
+            }
+        }
+        ctrlCard.addView(demoBtn, lpMatch(bottomMarginDp = 10))
+
+        monitorSwitch = addSwitchRow(ctrlCard, "ส่งเสียงออกลำโพง (Monitor Out)", colGreen) { checked ->
+            monitorOut = checked
+            pushAllParams()
+            savePrefs()
+            syncUi()
+        }
+        hwAecSwitch = addSwitchRow(ctrlCard, "ตัดก้องฮาร์ดแวร์ (AEC - อาจหน่วงเพิ่มนิดนึง)", colAmber) { checked ->
+            hwAecEnabled = checked
+            savePrefs()
+            if (isRunning && !isDemo) {
+                toast("กำลังรีสตาร์ทไมค์เพื่อสลับ AEC...")
+                startAudioEngine(demo = false)
+            }
+        }
+        root.addView(ctrlCard, lpCard())
+
+        // 4. Dual Level Meter Card
+        val meterCard = makeCard(colCard, colBorder)
+        val meterTop = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        inputDbText = TextView(this).apply {
+            text = "IN: -∞ dB"
+            textSize = 11.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(colGreen)
+        }
+        outputDbText = TextView(this).apply {
+            text = "OUT: -∞ dB"
+            textSize = 11.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(colGold)
+            setPadding(dp(12), 0, 0, 0)
+        }
+        val spacer = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        }
+        gateBadge = TextView(this).apply {
+            text = "GATE: OPEN"
+            textSize = 10.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(colMuted)
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            background = roundBg(colInner, colBorder, 6)
+        }
+        clipBadge = TextView(this).apply {
+            text = "CLIP!"
+            textSize = 10.5f
+            typeface = Typeface.MONOSPACE
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            background = roundBg(colRed, colRed, 6)
+            visibility = View.GONE
+        }
+        meterTop.addView(inputDbText)
+        meterTop.addView(outputDbText)
+        meterTop.addView(spacer)
+        meterTop.addView(gateBadge)
+        meterTop.addView(clipBadge, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { leftMargin = dp(6) })
+        meterCard.addView(meterTop, lpMatch(bottomMarginDp = 8))
+
+        levelMeterView = DualLevelMeterView(this)
+        meterCard.addView(levelMeterView, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(34)
+        ))
+        root.addView(meterCard, lpCard())
+
+        // 5. One-Tap Presets Card (including 1m Anti-Feedback!)
+        val presetCard = makeCard(colCard, colBorder)
+        presetCard.addView(sectionTitle("พรีเซ็ตเสียงกดทีเดียวจบ", colGold), lpMatch(bottomMarginDp = 8))
+
+        val pRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        pRow1.addView(makePresetBtn("พูดชัด ไร้ Echo") {
+            applyPreset(false, 0, 220, 25, 0, 100, -2, 3, 2, true, "พูดชัด ไร้ Echo")
+        }, lpHalf(rightDp = 4))
+        pRow1.addView(makePresetBtn("คาราโอเกะ นุ่มๆ") {
+            applyPreset(true, 22, 220, 28, 15, 80, 1, 1, 2, true, "คาราโอเกะ นุ่มๆ")
+        }, lpHalf(leftDp = 4))
+
+        val pRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        pRow2.addView(makePresetBtn("ลดบวม / ลดหอน") {
+            applyPreset(false, 0, 180, 20, 0, 160, -6, 1, -3, true, "ลดบวม / ลดหอน")
+        }, lpHalf(rightDp = 4))
+        pRow2.addView(makePresetBtn("เสียงทุ้ม พอดแคสต์") {
+            applyPreset(false, 0, 180, 20, 0, 70, 4, -1, 1, true, "เสียงทุ้ม พอดแคสต์")
+        }, lpHalf(leftDp = 4))
+
+        val pRow3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        pRow3.addView(makePresetBtn("กันหอนระยะใกล้ 1 ม. (แนะนำสายสั้น)").apply {
+            background = roundBg(Color.parseColor("#2A2216"), colGold, 10)
+            setTextColor(colGoldLight)
+            setTypeface(null, Typeface.BOLD)
+        }.apply {
+            setOnClickListener {
+                applyPreset(
+                    echoOn = false, em = 0, dt = 180, fb = 20, rv = 0,
+                    lc = 180, bass = -8, mid = 2, treble = -4, lim = true,
+                    label = "กันหอนระยะใกล้ 1 ม.",
+                    fShift = true, gate = true, gateDb = -38, hc = 6000
+                )
+            }
+        }, lpMatch())
+
+        presetCard.addView(pRow1, lpMatch(bottomMarginDp = 7))
+        presetCard.addView(pRow2, lpMatch(bottomMarginDp = 7))
+        presetCard.addView(pRow3)
+        root.addView(presetCard, lpCard())
+
+        // 6. Anti-Feedback Card (Freq Shift +5 Hz, Noise Gate, High-Cut)
+        val afCard = makeCard(colCard, Color.parseColor("#8A6E33"))
+        afCard.addView(sectionTitle("โหมดกันหอน (Anti-Feedback)", colGoldLight), lpMatch(bottomMarginDp = 3))
+        afCard.addView(TextView(this).apply {
+            text = "ช่วยยื้ออาการหอนสาย AUX สั้น (ควรลดเสียงลำโพงและหันหน้าลำโพงออกด้วยครับ)"
+            textSize = 11.5f
+            setTextColor(colMuted)
+        }, lpMatch(bottomMarginDp = 8))
+
+        freqShiftSwitch = addSwitchRow(afCard, "กันหอน Freq Shift (+5 Hz)", colGold) { checked ->
+            freqShiftEnabled = checked
+            pushAntiFeedbackParams()
+            savePrefs()
+            syncUi()
+            toast(if (checked) "เปิด Freq Shift (+5 Hz) แล้ว" else "ปิด Freq Shift แล้ว")
+        }
+        gateSwitch = addSwitchRow(afCard, "Noise Gate (ตัดเสียงวนตอนเงียบ)", colGreen) { checked ->
+            gateEnabled = checked
+            pushAntiFeedbackParams()
+            savePrefs()
+            syncUi()
+            toast(if (checked) "เปิด Noise Gate แล้ว" else "ปิด Noise Gate แล้ว")
+        }
+        val gt = addSliderRow(afCard, "ระดับตัดเสียง Gate (-60 ถึง -15 dB)", 45, colGreen) { p ->
+            gateThresholdDb = -60 + p
+            if (!gateEnabled) gateEnabled = true
+            pushAntiFeedbackParams()
+            savePrefs()
+            syncUi()
+        }
+        gateVal = gt.first
+        gateSeek = gt.second
+
+        val hc = addSliderRow(afCard, "High-Cut (ตัดเสียงหวีดแหลม)", 52, colGold) { p ->
+            highCutHz = 3000 + p * 250
+            pushAntiFeedbackParams()
+            savePrefs()
+            syncUi()
+        }
+        highCutVal = hc.first
+        highCutSeek = hc.second
+        root.addView(afCard, lpCard())
+
+        // 7. Echo & Reverb Card
+        val fxCard = makeCard(colCard, Color.parseColor("#6B3F80"))
+        fxCard.addView(sectionTitle("เสียงก้อง (Echo & Reverb)", colPurpleLight), lpMatch(bottomMarginDp = 6))
+        echoSwitch = addSwitchRow(fxCard, "เปิด Echo & Reverb (ปิดแล้วตัดขาดทันที)", colPurple) { checked ->
+            echoEnabled = checked
+            if (checked && echoMix == 0 && reverbMix == 0) echoMix = 22
+            pushEchoParams()
+            savePrefs()
+            syncUi()
+        }
+        val em = addSliderRow(fxCard, "Echo Mix (ปริมาณเสียงก้อง)", 100, colPurple) { p ->
+            echoMix = p
+            if (p > 0 && !echoEnabled) echoEnabled = true
+            pushEchoParams()
+            savePrefs()
+            syncUi()
+        }
+        echoMixVal = em.first
+        echoMixSeek = em.second
+
+        val dt = addSliderRow(fxCard, "Delay Time (60–600 ms)", 108, colPurple) { p ->
+            delayMs = 60 + p * 5
+            pushEchoParams()
+            savePrefs()
+            syncUi()
+        }
+        delayVal = dt.first
+        delaySeek = dt.second
+
+        val fb = addSliderRow(fxCard, "Feedback (จำกัด 70% กันหอน)", 70, colPurple) { p ->
+            feedback = p
+            pushEchoParams()
+            savePrefs()
+            syncUi()
+        }
+        feedbackVal = fb.first
+        feedbackSeek = fb.second
+
+        val rv = addSliderRow(fxCard, "Reverb (ความก้องห้อง)", 60, colPurple) { p ->
+            reverbMix = p
+            if (p > 0 && !echoEnabled) echoEnabled = true
+            pushEchoParams()
+            savePrefs()
+            syncUi()
+        }
+        reverbVal = rv.first
+        reverbSeek = rv.second
+        root.addView(fxCard, lpCard())
+
+        // 8. EQ, Gain & Limiter Card
+        val eqCard = makeCard(colCard, colBorder)
+        val eqHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        eqHeader.addView(sectionTitle("โทนเสียง EQ & Gain", colGold).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        eqHeader.addView(Button(this).apply {
+            text = "รีเซ็ต EQ"
+            isAllCaps = false
+            textSize = 11.5f
+            setTextColor(colMuted)
+            background = roundBg(Color.parseColor("#222630"), colBorder, 8)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setOnClickListener {
+                micGain = 100; lowCutHz = 20; bassDb = 0; midDb = 0; trebleDb = 0
+                pushEqParams(); savePrefs(); syncUi()
+                toast("รีเซ็ต EQ แล้ว")
+            }
+        })
+        eqCard.addView(eqHeader, lpMatch(bottomMarginDp = 8))
+
+        val gn = addSliderRow(eqCard, "ความดังไมค์ (Mic Gain)", 250, colGold) { p ->
+            micGain = p
+            pushEqParams(); savePrefs(); syncUi()
+        }
+        gainVal = gn.first
+        gainSeek = gn.second
+
+        val lc = addSliderRow(eqCard, "Low-Cut (ตัดเสียงลม/เสียงฮัม)", 46, colGold) { p ->
+            lowCutHz = 20 + p * 5
+            pushEqParams(); savePrefs(); syncUi()
+        }
+        lowCutVal = lc.first
+        lowCutSeek = lc.second
+
+        val ba = addSliderRow(eqCard, "Bass (ทุ้ม 200 Hz)", 24, colGold) { p ->
+            bassDb = -12 + p
+            pushEqParams(); savePrefs(); syncUi()
+        }
+        bassVal = ba.first
+        bassSeek = ba.second
+
+        val mi = addSliderRow(eqCard, "Mid (กลาง 1.2 kHz)", 24, colGold) { p ->
+            midDb = -12 + p
+            pushEqParams(); savePrefs(); syncUi()
+        }
+        midVal = mi.first
+        midSeek = mi.second
+
+        val tr = addSliderRow(eqCard, "Treble (แหลม 4 kHz)", 24, colGold) { p ->
+            trebleDb = -12 + p
+            pushEqParams(); savePrefs(); syncUi()
+        }
+        trebleVal = tr.first
+        trebleSeek = tr.second
+
+        limiterSwitch = addSwitchRow(eqCard, "กันเสียงแตก (Soft Limiter)", colGreen) { checked ->
+            limiterEnabled = checked
+            pushEqParams(); savePrefs(); syncUi()
+        }
+        root.addView(eqCard, lpCard())
+
+        // 9. Reset All Footer
+        val resetAllBtn = Button(this).apply {
+            text = "รีเซ็ตการตั้งค่าทั้งหมด"
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(colMuted)
+            background = roundBg(colCard, colBorder, 12)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setOnClickListener {
+                isMuted = false; monitorOut = true; echoEnabled = false; echoMix = 0
+                delayMs = 220; feedback = 28; reverbMix = 0; micGain = 100
+                lowCutHz = 100; bassDb = -2; midDb = 3; trebleDb = 2; limiterEnabled = true
+                freqShiftEnabled = false; gateEnabled = false; gateThresholdDb = -40; highCutHz = 16000
+                pushAllParams(); savePrefs(); syncUi()
+                toast("รีเซ็ตค่าทั้งหมดเรียบร้อยแล้ว")
+            }
+        }
+        root.addView(resetAllBtn, lpMatch())
+
+        setContentView(scroll)
+    }
+
+    // -------------------------------------------------------------------------
+    // Audio Engine Controls
+    // -------------------------------------------------------------------------
+    private fun requestMicAndStart() {
+        val hasPerm = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasPerm) {
+            startAudioEngine(demo = false)
+        } else {
+            pendingStartAfterPerm = true
+            permLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun startAudioEngine(demo: Boolean) {
+        if (!engine.isLoaded) {
+            toast("ไม่สามารถเริ่มได้: ไม่พบ native library")
+            return
+        }
+        if (demo && isMuted) {
+            isMuted = false
+        }
+        pushAllParams()
+        val ok = engine.nativeStart(demo, hwAecEnabled)
+        if (ok) {
+            isRunning = true
+            isDemo = demo
+            pushAllParams()
+            toast(if (demo) "เริ่มโหมดทดสอบ (Demo) แล้ว" else "เปิดไมค์สด Low-Latency แล้ว")
+        } else {
+            isRunning = false
+            toast("เปิดระบบเสียงไม่สำเร็จ กรุณาเช็กสิทธิ์ไมค์หรือสายหูฟัง/AUX")
+        }
+        syncUi()
+    }
+
+    private fun stopAudioEngine() {
+        if (engine.isLoaded) {
+            engine.nativeStop()
+        }
+        isRunning = false
+        isDemo = false
+        levelMeterView.updateLevels(0f, 0f)
+        inputDbText.text = "IN: -∞ dB"
+        outputDbText.text = "OUT: -∞ dB"
+        clipBadge.visibility = View.GONE
+        syncUi()
+    }
+
+    private fun toggleMute() {
+        isMuted = !isMuted
+        if (engine.isLoaded) {
+            engine.nativeSetMute(isMuted)
+        }
+        syncUi()
+        toast(if (isMuted) "MUTE ตัดเสียงไมค์แล้ว" else "ยกเลิก MUTE แล้ว")
+    }
+
+    private fun applyPreset(
+        echoOn: Boolean, em: Int, dt: Int, fb: Int, rv: Int,
+        lc: Int, bass: Int, mid: Int, treble: Int, lim: Boolean, label: String,
+        fShift: Boolean = false, gate: Boolean = false, gateDb: Int = -40, hc: Int = 16000
+    ) {
+        echoEnabled = echoOn; echoMix = em; delayMs = dt; feedback = fb; reverbMix = rv
+        lowCutHz = lc; bassDb = bass; midDb = mid; trebleDb = treble; limiterEnabled = lim
+        freqShiftEnabled = fShift; gateEnabled = gate; gateThresholdDb = gateDb; highCutHz = hc
+        pushAllParams(); savePrefs(); syncUi()
+        toast("ใช้พรีเซ็ต: $label")
+    }
+
+    private fun pushEchoParams() {
+        if (!engine.isLoaded) return
+        engine.nativeSetEchoParams(
+            echoEnabled, echoMix / 100f, delayMs.toFloat(), feedback / 100f, reverbMix / 100f
+        )
+    }
+
+    private fun pushEqParams() {
+        if (!engine.isLoaded) return
+        engine.nativeSetEqParams(
+            micGain / 100f, lowCutHz.toFloat(), bassDb.toFloat(), midDb.toFloat(), trebleDb.toFloat(), limiterEnabled
+        )
+    }
+
+    private fun pushAntiFeedbackParams() {
+        if (!engine.isLoaded) return
+        engine.nativeSetAntiFeedbackParams(
+            freqShiftEnabled, gateEnabled, gateThresholdDb.toFloat(), highCutHz.toFloat()
+        )
+    }
+
+    private fun pushAllParams() {
+        if (!engine.isLoaded) return
+        engine.nativeSetMute(isMuted)
+        engine.nativeSetMonitorOut(monitorOut)
+        engine.nativeSetDemoMode(isDemo)
+        pushEchoParams()
+        pushEqParams()
+        pushAntiFeedbackParams()
+    }
+
+    // -------------------------------------------------------------------------
+    // UI Sync & Telemetry Polling
+    // -------------------------------------------------------------------------
+    private fun pollTelemetry() {
+        if (!engine.isLoaded) return
+        val t = try {
+            engine.nativeGetTelemetry()
+        } catch (_: Throwable) {
+            return
+        }
+        if (t.size < 12) return
+
+        val running = t[0] > 0.5
+        val isAAudio = t[1] > 0.5
+        val isExcl = t[2] > 0.5
+        val sr = t[3].toInt()
+        val burst = t[4].toInt()
+        val latMs = t[5]
+        val xrun = t[6].toInt()
+        val inRms = t[7].toFloat()
+        val outRms = t[8].toFloat()
+        val clipped = t[9] > 0.5
+        val gateOpen = t[10] > 0.5
+        val needsRestart = t[11] > 0.5
+
+        if (needsRestart && isRunning) {
+            val now = System.currentTimeMillis()
+            if (now - lastAutoRestartMs > 1000L) {
+                lastAutoRestartMs = now
+                engine.nativeClearRestartFlag()
+                toast("พบการเปลี่ยนสายหูฟัง/AUX — กำลังเชื่อมต่อเสียงใหม่...")
+                startAudioEngine(demo = isDemo)
+                return
+            }
+        }
+
+        if (running) {
+            val apiLabel = if (isAAudio) "AAudio" else "OpenSL"
+            val modeLabel = if (isExcl) "Excl" else "Shared"
+            telemetryText.text = String.format(
+                Locale.US,
+                "%s (%s) • %dHz • Burst %d • Est %.1fms • XRun %d",
+                apiLabel, modeLabel, sr, burst, latMs, xrun
+            )
+            val inDb = rmsToDb(inRms)
+            val outDb = rmsToDb(outRms)
+            inputDbText.text = if (inDb <= -60f) "IN: -∞ dB" else String.format(Locale.US, "IN: %.1f dB", inDb)
+            outputDbText.text = if (isMuted || outDb <= -60f) "OUT: -∞ dB" else String.format(Locale.US, "OUT: %.1f dB", outDb)
+            levelMeterView.updateLevels(dbToNorm(inDb), if (isMuted) 0f else dbToNorm(outDb))
+
+            if (gateEnabled) {
+                gateBadge.text = if (gateOpen) "GATE: OPEN" else "GATE: CUT"
+                gateBadge.setTextColor(if (gateOpen) colGreen else colAmber)
+            } else {
+                gateBadge.text = "GATE: OFF"
+                gateBadge.setTextColor(colMuted)
+            }
+
+            if (clipped && !isMuted) {
+                lastClipShownMs = System.currentTimeMillis()
+                clipBadge.visibility = View.VISIBLE
+            } else if (System.currentTimeMillis() - lastClipShownMs > 600L) {
+                clipBadge.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun rmsToDb(rms: Float): Float {
+        return if (rms <= 0.0001f) -100f else (20.0 * log10(rms.toDouble())).toFloat()
+    }
+
+    private fun dbToNorm(db: Float): Float {
+        return max(0f, ((db + 60f) / 60f)).coerceAtMost(1f)
+    }
+
+    private fun syncUi() {
+        isSyncingUi = true
+
+        if (isRunning) {
+            startBtn.text = if (isDemo) "หยุดทดสอบ (Stop)" else "ปิดไมค์ (Stop)"
+            startBtn.background = roundBg(colGold, colGold, 12)
+            startBtn.setTextColor(colBg)
+            statusPill.text = when {
+                isMuted -> "MUTE อยู่"
+                isDemo -> "DEMO"
+                else -> "LIVE"
+            }
+            statusPill.setTextColor(when {
+                isMuted -> colRed
+                isDemo -> colPurpleLight
+                else -> colGreen
+            })
+        } else {
+            startBtn.text = "เปิดไมค์สด (Start)"
+            startBtn.background = roundBg(colGreen, colGreen, 12)
+            startBtn.setTextColor(Color.parseColor("#0B1A11"))
+            statusPill.text = if (isMuted) "MUTE (ปิดไมค์)" else "พร้อมใช้งาน"
+            statusPill.setTextColor(if (isMuted) colRed else colMuted)
+        }
+
+        if (isMuted) {
+            muteBtn.text = "ยกเลิก MUTE"
+            muteBtn.background = roundBg(colRed, colRed, 12)
+            muteBtn.setTextColor(Color.WHITE)
+        } else {
+            muteBtn.text = "MUTE ไมค์"
+            muteBtn.background = roundBg(Color.parseColor("#2A1D1F"), colRed, 12)
+            muteBtn.setTextColor(colRed)
+        }
+
+        demoBtn.text = if (isRunning && isDemo) "หยุดเสียงจำลอง (Stop Demo)" else "ทดสอบเสียงจำลอง (Demo C4 → E4)"
+
+        monitorSwitch.isChecked = monitorOut
+        hwAecSwitch.isChecked = hwAecEnabled
+
+        freqShiftSwitch.isChecked = freqShiftEnabled
+        gateSwitch.isChecked = gateEnabled
+        gateSeek.progress = (gateThresholdDb + 60).coerceIn(0, 45)
+        gateVal.text = "${gateThresholdDb} dB"
+        highCutSeek.progress = ((highCutHz - 3000) / 250).coerceIn(0, 52)
+        highCutVal.text = if (highCutHz >= 15900) "ปิด (16 kHz)" else String.format(Locale.US, "%.2f kHz", highCutHz / 1000f)
+
+        echoSwitch.isChecked = echoEnabled
+        echoMixSeek.progress = echoMix.coerceIn(0, 100)
+        echoMixVal.text = "$echoMix%"
+        delaySeek.progress = ((delayMs - 60) / 5).coerceIn(0, 108)
+        delayVal.text = "$delayMs ms"
+        feedbackSeek.progress = feedback.coerceIn(0, 70)
+        feedbackVal.text = "$feedback%"
+        reverbSeek.progress = reverbMix.coerceIn(0, 60)
+        reverbVal.text = "$reverbMix%"
+
+        gainSeek.progress = micGain.coerceIn(0, 250)
+        gainVal.text = "$micGain%"
+        lowCutSeek.progress = ((lowCutHz - 20) / 5).coerceIn(0, 46)
+        lowCutVal.text = if (lowCutHz <= 20) "ปิด (20 Hz)" else "$lowCutHz Hz"
+        bassSeek.progress = (bassDb + 12).coerceIn(0, 24)
+        bassVal.text = fmtDb(bassDb)
+        midSeek.progress = (midDb + 12).coerceIn(0, 24)
+        midVal.text = fmtDb(midDb)
+        trebleSeek.progress = (trebleDb + 12).coerceIn(0, 24)
+        trebleVal.text = fmtDb(trebleDb)
+        limiterSwitch.isChecked = limiterEnabled
+
+        isSyncingUi = false
+    }
+
+    private fun fmtDb(v: Int): String = if (v > 0) "+$v dB" else "$v dB"
+
+    private fun savePrefs() {
+        getSharedPreferences("mii_pro_dsp_prefs", Context.MODE_PRIVATE).edit().apply {
+            putBoolean("monitorOut", monitorOut)
+            putBoolean("hwAecEnabled", hwAecEnabled)
+            putBoolean("echoEnabled", echoEnabled)
+            putInt("echoMix", echoMix)
+            putInt("delayMs", delayMs)
+            putInt("feedback", feedback)
+            putInt("reverbMix", reverbMix)
+            putInt("micGain", micGain)
+            putInt("lowCutHz", lowCutHz)
+            putInt("bassDb", bassDb)
+            putInt("midDb", midDb)
+            putInt("trebleDb", trebleDb)
+            putBoolean("limiterEnabled", limiterEnabled)
+            putBoolean("freqShiftEnabled", freqShiftEnabled)
+            putBoolean("gateEnabled", gateEnabled)
+            putInt("gateThresholdDb", gateThresholdDb)
+            putInt("highCutHz", highCutHz)
+            apply()
+        }
+    }
+
+    private fun loadPrefs() {
+        val p = getSharedPreferences("mii_pro_dsp_prefs", Context.MODE_PRIVATE)
+        monitorOut = p.getBoolean("monitorOut", true)
+        hwAecEnabled = p.getBoolean("hwAecEnabled", false)
+        echoEnabled = p.getBoolean("echoEnabled", false)
+        echoMix = p.getInt("echoMix", 0).coerceIn(0, 100)
+        delayMs = p.getInt("delayMs", 220).coerceIn(60, 600)
+        feedback = p.getInt("feedback", 28).coerceIn(0, 70)
+        reverbMix = p.getInt("reverbMix", 0).coerceIn(0, 60)
+        micGain = p.getInt("micGain", 100).coerceIn(0, 250)
+        lowCutHz = p.getInt("lowCutHz", 100).coerceIn(20, 250)
+        bassDb = p.getInt("bassDb", -2).coerceIn(-12, 12)
+        midDb = p.getInt("midDb", 3).coerceIn(-12, 12)
+        trebleDb = p.getInt("trebleDb", 2).coerceIn(-12, 12)
+        limiterEnabled = p.getBoolean("limiterEnabled", true)
+        freqShiftEnabled = p.getBoolean("freqShiftEnabled", false)
+        gateEnabled = p.getBoolean("gateEnabled", false)
+        gateThresholdDb = p.getInt("gateThresholdDb", -40).coerceIn(-60, -15)
+        highCutHz = p.getInt("highCutHz", 16000).coerceIn(3000, 16000)
+    }
+
+    // -------------------------------------------------------------------------
+    // Small View Helper Builders
+    // -------------------------------------------------------------------------
+    private fun makeCard(bgColor: Int, strokeColor: Int): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = roundBg(bgColor, strokeColor, 14)
+        }
+    }
+
+    private fun sectionTitle(title: String, color: Int): TextView {
+        return TextView(this).apply {
+            text = title
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(color)
+        }
+    }
+
+    private fun makePresetBtn(label: String, onClick: (() -> Unit)? = null): Button {
+        return Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(colText)
+            background = roundBg(colInner, colBorder, 10)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            if (onClick != null) setOnClickListener { onClick() }
+        }
+    }
+
+    private fun addSwitchRow(
+        parent: LinearLayout,
+        label: String,
+        activeColor: Int,
+        onToggle: (Boolean) -> Unit
+    ): SwitchCompat {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = roundBg(colInner, colBorder, 10)
+        }
+        val tv = TextView(this).apply {
+            text = label
+            textSize = 12.5f
+            setTextColor(colText)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val sw = SwitchCompat(this).apply {
+            thumbTintList = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(activeColor, Color.parseColor("#CBD5E1"))
+            )
+            trackTintList = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(Color.argb(120, Color.red(activeColor), Color.green(activeColor), Color.blue(activeColor)), colBorder)
+            )
+            setOnCheckedChangeListener { _, checked ->
+                if (!isSyncingUi) onToggle(checked)
+            }
+        }
+        row.addView(tv)
+        row.addView(sw)
+        parent.addView(row, lpMatch(bottomMarginDp = 7))
+        return sw
+    }
+
+    private fun addSliderRow(
+        parent: LinearLayout,
+        label: String,
+        maxProgress: Int,
+        accentColor: Int,
+        onProgress: (Int) -> Unit
+    ): Pair<TextView, SeekBar> {
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val lbl = TextView(this).apply {
+            text = label
+            textSize = 12f
+            setTextColor(colMuted)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val valView = TextView(this).apply {
+            text = "--"
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(accentColor)
+        }
+        top.addView(lbl)
+        top.addView(valView)
+
+        val seek = SeekBar(this).apply {
+            max = maxProgress
+            progressTintList = ColorStateList.valueOf(accentColor)
+            thumbTintList = ColorStateList.valueOf(accentColor)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser && !isSyncingUi) onProgress(progress)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+
+        parent.addView(top, lpMatch(topMarginDp = 4))
+        parent.addView(seek, lpMatch(bottomMarginDp = 4))
+        return Pair(valView, seek)
+    }
+
+    private fun roundBg(fill: Int, stroke: Int, radiusDp: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = dp(radiusDp).toFloat()
+            setStroke(dp(1), stroke)
+        }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun lpCard(): LinearLayout.LayoutParams {
+        return LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(10) }
+    }
+
+    private fun lpMatch(topMarginDp: Int = 0, bottomMarginDp: Int = 0): LinearLayout.LayoutParams {
+        return LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = dp(topMarginDp)
+            bottomMargin = dp(bottomMarginDp)
+        }
+    }
+
+    private fun lpHalf(leftDp: Int = 0, rightDp: Int = 0): LinearLayout.LayoutParams {
+        return LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            leftMargin = dp(leftDp)
+            rightMargin = dp(rightDp)
+        }
+    }
+
+    private fun toast(msg: String) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * Compact custom dual horizontal level meter (INPUT top, OUTPUT bottom).
+     */
+    private class DualLevelMeterView(context: Context) : View(context) {
+        private var inLevel = 0f
+        private var outLevel = 0f
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0C0D11") }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rect = RectF()
+
+        fun updateLevels(inputNorm: Float, outputNorm: Float) {
+            inLevel = inputNorm.coerceIn(0f, 1f)
+            outLevel = outputNorm.coerceIn(0f, 1f)
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val barH = (h - 6f) / 2f
+            drawBar(canvas, 0f, barH, w, inLevel, true)
+            drawBar(canvas, barH + 6f, h, w, outLevel, false)
+        }
+
+        private fun drawBar(canvas: Canvas, top: Float, bottom: Float, w: Float, norm: Float, isInput: Boolean) {
+            val r = (bottom - top) / 2f
+            rect.set(0f, top, w, bottom)
+            canvas.drawRoundRect(rect, r, r, bgPaint)
+            if (norm > 0.005f) {
+                fillPaint.color = when {
+                    norm > 0.88f -> Color.parseColor("#E74C3C")
+                    norm > 0.70f -> Color.parseColor("#F39C12")
+                    isInput -> Color.parseColor("#2ECC71")
+                    else -> Color.parseColor("#D4AF63")
+                }
+                rect.set(0f, top, w * norm, bottom)
+                canvas.drawRoundRect(rect, r, r, fillPaint)
+            }
+        }
+    }
+}
+""",
+}
+
+
+def main() -> int:
+    root = Path.cwd()
+    created = 0
+    for rel_path, content in PROJECT_FILES.items():
+        target = root / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(content)
+        created += 1
+        print(f"Wrote: {rel_path}")
+    print(f"\nGenerated {created} Android project files successfully in {root}")
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
